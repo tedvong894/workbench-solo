@@ -2401,23 +2401,57 @@ function isEditing(){
   const a=document.activeElement;
   return !!(a && (a.tagName==="INPUT" || a.tagName==="TEXTAREA" || a.isContentEditable));
 }
-/* 首拉取时：把本地离线新增（云端没有的条目 id）并入云端，避免离线编辑丢失；已有条目以云端为准 */
+/* ===== 条目级时间戳合并（本次改造）：多端同步按「谁改得晚谁赢」，删除以墓碑为准 =====
+   老版 mergeAdditions 以云端为底、把本地独有的 id 一律当「离线新增」加回，
+   结果：A 端删除的条目，B 端旧副本里还在 → 被当成新增加回来 → 删除反复复活、回收站重复。
+   新规则（逐条按 id 合并，三个要素）：
+     ① 条目修改时间 itemTime：优先 _mt（编辑时打戳），否则 date/createdAt/doneAt/ts 等原生时间
+     ② 删除墓碑：trash 里 {id, delAt} 视为该条目在 delAt 时刻被删
+     ③ 裁决：同 id 两端都有 → 取修改时间新的；一边有一边没有 → 有的一方胜，
+        但若「缺失方」在 trash 里有该 id 且 delAt > 条目修改时间 → 判定为删除，保持删除不复活。 */
+function itemTime(x){
+  if(!x) return 0;
+  return Number(x._mt || x.doneAt || x.date || x.createdAt || x.ts || x.updatedAt || 0)||0;
+}
+function _mergeList(larr, carr, tomb){
+  const l=larr||[], c=carr||[];
+  const map=new Map();
+  c.forEach(x=>{ if(x&&x.id!=null) map.set(x.id, x); });
+  l.forEach(x=>{
+    if(!x||x.id==null) return;
+    const cur=map.get(x.id);
+    if(!cur){ map.set(x.id, x); return; }
+    map.set(x.id, (itemTime(x)>=itemTime(cur)) ? x : cur);   // 同 id 取修改时间新的
+  });
+  const out=[];
+  map.forEach((x,id)=>{
+    const d=tomb.get(id);
+    if(d!=null && d>itemTime(x)) return;   // 已被删除且删除时间更晚 → 保持删除
+    out.push(x);
+  });
+  return out;
+}
 function mergeAdditions(local, cloud){
   const out = JSON.parse(JSON.stringify(cloud||{}));
-  ["backlog","today","done","routines","goals","keydays","trash","assets"].forEach(k=>{
-    const l=(local&&local[k])||[], c=(out[k]=out[k]||[]);
-    const ids=new Set((c||[]).map(x=>x&&x.id));
-    (l||[]).forEach(x=>{ if(x&&x.id!=null && !ids.has(x.id)) c.push(x); });
+  const tomb=new Map();
+  [((local||{}).trash||[]), (out.trash||[])].forEach(arr=>{
+    (arr||[]).forEach(t=>{ if(t&&t.id!=null){ const d=Number(t.delAt||0)||0; if(d>(tomb.get(t.id)||0)) tomb.set(t.id,d); } });
   });
-  /* v=20261010-0950 修复：首拉同样并入 notes（备忘录/今日成长/商务）与 strat（灵感/愿景/战略）的本地新增，
-     否则开机首拉会把本地刚记录的备忘录/灵感等覆盖丢失（二次输入才生效）。已有条目仍以云端为准。 */
+  /* 回收站自身按 id 去重，delAt 取最新 */
+  const tm=new Map();
+  [((local||{}).trash||[]), (out.trash||[])].forEach(arr=>{
+    (arr||[]).forEach(t=>{ if(!t||t.id==null) return; const p=tm.get(t.id); if(!p||(t.delAt||0)>(p.delAt||0)) tm.set(t.id,t); });
+  });
+  out.trash=[...tm.values()];
+  ["backlog","today","done","routines","goals","keydays","assets"].forEach(k=>{
+    out[k]=_mergeList((local||{})[k], out[k], tomb);
+  });
   ["notes","strat"].forEach(group=>{
     const lG=(local&&local[group])||{}, cG=(out[group]=out[group]||{});
     Object.keys(lG).forEach(cat=>{
-      const l=(lG[cat])||[], c=(cG[cat]=cG[cat]||[]);
-      const ids=new Set((c||[]).map(x=>x&&x.id));
-      (l||[]).forEach(x=>{ if(x&&x.id!=null && !ids.has(x.id)) c.push(x); });
+      cG[cat]=_mergeList(lG[cat], cG[cat], tomb);
     });
+    /* cloud 有但 local 没有的分类也保留（out 已含） */
   });
   return out;
 }
@@ -2443,8 +2477,18 @@ async function pullState(){
   try{
     const {data,error}=await sb.from("workbench_state").select("data,updated_at").eq("id",SYNCCFG.board).maybeSingle();
     if(error) throw error;
-    /* 本地有未上云改动（已拉过云端之后）：只推本地、绝不被云端覆盖，避免刚做的编辑/跳过丢失 */
-    if(_dirty && _pulled){ pushState(true); setSync("已同步"); _endBoot(); return; }
+    /* 本次改造：本地有未上云改动时，不再整份覆盖云端（会把其它端的新改动冲掉）。
+       改为先用时间戳合并本地+云端（谁改得晚谁赢），合并结果作为新 state，再推回云端。 */
+    if(_dirty && _pulled){
+      if(data&&data.data&&data.data.backlog){
+        const merged=mergeAdditions(state, data.data);
+        state=merged; state.done=state.done||[]; state.notes=state.notes||{};
+        _lastCloudJson=canonStr(data.data); persist();
+        pushState(true); setSync("已同步"); _endBoot();
+        runSoloRefresh(); renderAll();
+      } else { pushState(true); setSync("已同步"); _endBoot(); }
+      return;
+    }
     if(data&&data.data&&data.data.backlog){
       /* v=20261010-1520 关键修复「编辑/删除要点2次」：
          云端内容与上次所见一致时直接返回——不再用云端对象替换 state、不再整页 renderAll()。
@@ -2459,12 +2503,12 @@ async function pullState(){
         if(canonStr(state.today)!==_t0) renderAll();
         setSync("已同步"); _endBoot(); return;
       }
-      let adopted, pushMerged=false;
-      if(!_pulled){
-        const merged=mergeAdditions(state, data.data);
-        pushMerged=(merged!==data.data);
-        adopted=merged;
-      } else { adopted=data.data; }
+      /* 本次改造：每次拉取都按条目修改时间合并（不只首拉）——
+         否则已拉过后云端全量覆盖本地，A 端后改的条目会被 B 端较早的云端副本冲掉。
+         同 id 取修改时间新的、删除以墓碑为准，谁后改谁赢。 */
+      const merged=mergeAdditions(state, data.data);
+      const pushMerged=(canonStr(merged)!==_cloudStr);   // 合并结果与云端不同 → 需回推（本地有更新的条目）
+      const adopted=merged;
       state=adopted;
       state.done=state.done||[]; state.exec=state.exec||{};
       state.notes=state.notes||{};
@@ -2938,7 +2982,7 @@ function dailySave(mod, nid){
   const n=(state.notes["daily"]||[]).find(x=>x.id===nid); if(!n) return;
   const dI=item.querySelector(".daily-edit-date");
   if(dI && dI.value){ const p=dI.value.split("-"); if(p.length===3) n.date=progTs(+p[0], +p[1], +p[2]); }
-  n.title=""; n.body=text;                 // 今日成长只保留一行内容，不再区分标题/正文
+  n.title=""; n.body=text; n._mt=Date.now();   // 今日成长只保留一行内容；打修改戳供多端按时间裁决
   save(); renderDaily(); refreshStats();
   revealDailyIds([nid]);                      // 改了日期后若落进折叠月份，自动展开
   toast("已保存","ok");
@@ -3012,7 +3056,7 @@ function stratSave(id,nid){
   const root=document.querySelector('#list-strat-'+id+' .strat-item[data-id="'+nid+'"]'); if(!root) return;
   const x=root.querySelector('.strat-edit-body').value.trim();
   const it=(state.strat[id]||[]).find(y=>y.id===nid); if(!it) return;
-  it.title=""; it.text=x;   /* v=20260917-1554 取消标题概念，保存时一并置空 */
+  it.title=""; it.text=x; it._mt=Date.now();   /* 取消标题概念；打修改戳 */
   save(); renderStrat(id);
   toast("已保存","ok");
 }
@@ -3143,7 +3187,7 @@ function assetSave(id){
   const nEl=root.querySelector('.asset-edit-name');
   const nm=(nEl?nEl.value:"").trim();
   if(!nm){ toast("资产名称不能为空","warn"); if(nEl)nEl.focus(); return; }
-  it.name=nm;
+  it.name=nm; it._mt=Date.now();
   const tp=root.querySelector('.asset-edit-type'); if(tp) it.type=tp.value;
   const ds=root.querySelector('.asset-edit-body'); if(ds) it.desc=(ds.value||"").trim();
   const ic=root.querySelector('.asset-edit-income'); if(ic) it.income=(ic.value||"").trim();
@@ -3361,6 +3405,7 @@ function trashRestore(id){
   const isDaily = t.srcMod==="daily";
   const mod = (isDaily || noteMod(t.srcMod)) ? t.srcMod : "life";   // 来源模块不存在时回落到生活备忘录
   const {srcMod, delAt, ...note}=t;
+  note._mt=Date.now()+1;   // 恢复视为最新修改，必须晚于墓碑 delAt，否则合并时会被再次判为已删除
   if(!state.notes[mod]) state.notes[mod]=[];
   state.notes[mod].push(note);
   save();
@@ -5961,7 +6006,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261130-0900').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261130-0930').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -5975,7 +6020,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261130-0900 (单机)';
+    var V = '20261130-0930 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
