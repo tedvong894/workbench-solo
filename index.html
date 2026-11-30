@@ -2208,6 +2208,12 @@ function pactItems(kind, id){
       state.backlog=state.backlog.filter(x=>x.id!==id);
       save(); renderBacklog();
     }});
+  } else if(kind==="note" || kind.startsWith("note:")){
+    /* 商务/生活备忘录：编辑 + 删除（合并进单个「⋯」键）；不再提供「→可选怪物」 */
+    const mod=kind.startsWith("note:")?kind.slice(5):"life";
+    const n=getNotes(mod).find(x=>x.id===id); if(!n) return items;
+    items.push({label:"编辑", run(){ noteEditRow(mod, id); }});
+    items.push({label:"删除", del:true, run(){ noteToTrash(mod, id); }});
   } else if(kind==="done"){
     const d=state.done.find(x=>x.id===id); if(!d) return items;
     items.push({label:"↩ 恢复", ok:true, run(){
@@ -2806,24 +2812,57 @@ function renderNote(id){
   const el=document.getElementById("list-note-"+id); if(!el) return;
   const m=noteMod(id), arr=[...getNotes(id)].sort((a,b)=>b.date-a.date);
   if(!arr.length){ el.innerHTML=`<div class="empty">还没有「${m.name}」记录，下面写一条吧</div>`; return; }
-  // 统一紧凑布局：标题+正文合并成一行，右侧时间+按钮紧跟
+  // 统一紧凑布局：标题+正文合并成一行，右侧时间 + 单个「⋯」操作键（编辑/删除）
   el.innerHTML=arr.map(n=>{
     const txt=[];
     if(m.showTitle && n.title) txt.push(`<b>${esc(n.title)}</b>`);
     if(n.body) txt.push(esc(n.body));
     const bodyHtml = txt.join(' ') || '（无内容）';
-    const acts = m.toTask
-      ? `<button class="icon-btn" data-act="noteToTask" data-mod="${id}" data-id="${n.id}">→可选怪物</button><button class="icon-btn" data-act="noteDel" data-mod="${id}" data-id="${n.id}">删除</button>`
-      : `<button class="icon-btn" data-act="noteDel" data-mod="${id}" data-id="${n.id}">删除</button>`;
+    const acts = `<button class="icon-btn pact" data-act="pact" data-kind="note:${id}" data-id="${n.id}" title="编辑 / 删除">⋯</button>`;
     return `
-      <div class="note-item compact">
+      <div class="note-item compact" data-id="${n.id}">
         <div class="note-body">
           <div class="note-body-text">${bodyHtml}</div>
           <span class="note-meta">${fmtTime(n.date)}</span>
           <span class="note-acts">${acts}</span>
         </div>
+        <div class="daily-edit" style="display:none">
+          <div class="daily-edit-line">
+            <input type="date" class="daily-edit-date" value="${dayKey(n.date)}" title="记录日期">
+            <input class="daily-edit-text" value="${dailyEditText(n)}" placeholder="记录内容">
+            <button class="btn" data-act="noteCancel" data-mod="${id}" data-id="${n.id}">取消</button>
+            <button class="btn-primary" data-act="noteSaveEdit" data-mod="${id}" data-id="${n.id}">保存</button>
+          </div>
+        </div>
       </div>`;
   }).join("");
+}
+/* 商务/生活备忘录就地编辑：显示/隐藏该行的编辑区 */
+function noteEditRow(mod, nid){
+  const row=document.querySelector('#list-note-'+mod+' .note-item[data-id="'+nid+'"]'); if(!row) return;
+  const ed=row.querySelector(".daily-edit"), body=row.querySelector(".note-body");
+  if(!ed) return;
+  const opening = ed.style.display==="none";
+  ed.style.display = opening?"block":"none";
+  if(body) body.style.display = opening?"none":"flex";
+  if(opening){ const t=ed.querySelector(".daily-edit-text"); if(t){ t.focus(); t.select(); } }
+}
+function noteCancelEdit(mod, nid){
+  const row=document.querySelector('#list-note-'+mod+' .note-item[data-id="'+nid+'"]'); if(!row) return;
+  const ed=row.querySelector(".daily-edit"), body=row.querySelector(".note-body");
+  if(ed) ed.style.display="none";
+  if(body) body.style.display="flex";
+}
+function noteSaveEdit(mod, nid){
+  const row=document.querySelector('#list-note-'+mod+' .note-item[data-id="'+nid+'"]'); if(!row) return;
+  const n=getNotes(mod).find(x=>x.id===nid); if(!n) return;
+  const tI=row.querySelector(".daily-edit-text"), dI=row.querySelector(".daily-edit-date");
+  const text=(tI?tI.value:"").trim();
+  if(!text){ toast("请输入内容","warn"); if(tI)tI.focus(); return; }
+  if(dI && dI.value){ const p=dI.value.split("-"); if(p.length===3) n.date=progTs(+p[0], +p[1], +p[2]); }
+  n.title=""; n.body=text; n._mt=Date.now();   // 打修改戳：多端按修改时间裁决
+  save(); renderNote(mod); refreshStats();
+  toast("已保存","ok");
 }
 function renderAllNotes(){ NOTE_MODULES.forEach(m=>renderNote(m.id)); }
 
@@ -5675,8 +5714,11 @@ document.querySelector(".stage").addEventListener("click", e=>{
   }
   const delBtn=e.target.closest('[data-act="noteDel"]');
   if(delBtn){ noteToTrash(delBtn.dataset.mod, delBtn.dataset.id); return; }
-  const toBtn=e.target.closest('[data-act="noteToTask"]');
-  if(toBtn){ noteToTask(toBtn.dataset.mod, toBtn.dataset.id); return; }
+  const nCancel=e.target.closest('[data-act="noteCancel"]');
+  if(nCancel){ noteCancelEdit(nCancel.dataset.mod, nCancel.dataset.id); return; }
+  const nSaveE=e.target.closest('[data-act="noteSaveEdit"]');
+  if(nSaveE){ noteSaveEdit(nSaveE.dataset.mod, nSaveE.dataset.id); return; }
+  /* 注：已删除的「→可选怪物」入口（data-act="noteToTask"）不再渲染；保留函数以防其它调用 */
   /* key day：添加 / 置顶导航 / 编辑 / 删除 */
   const kdAdd=e.target.closest(".act-kd-add");
   if(kdAdd){ addKeyday(); return; }
@@ -6006,7 +6048,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261130-0930').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261130-1003').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6020,7 +6062,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261130-0930 (单机)';
+    var V = '20261130-1003 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
