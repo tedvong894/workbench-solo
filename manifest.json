@@ -2,7 +2,7 @@
   "id": "workbench-solo-20261103",
   "name": "工作台",
   "short_name": "工作台",
-  "description": "一人公司运营中枢 · 工作台（单机离线版）",
+  "description": "一人公司运营中枢 · 工作台（手动联网版）",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",
