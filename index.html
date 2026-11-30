@@ -1248,13 +1248,15 @@
   .topbar-stats .stat{min-width:46px;padding:3px 5px;border-radius:10px}
   .topbar-stats .stat .stat-n{font-size:12px}
   .topbar-stats .stat .stat-l{font-size:9.5px}
-  /* 2026-11-25：顶栏胶囊按内容自适应——左侧文字格收紧、右侧数值格放大且不截断 */
+  /* 2026-11-25：顶栏胶囊按内容自适应——左侧文字格收紧、右侧数值格放大且不截断
+     2026-11-30：拉整齐——强制单行不换行 + 所有胶囊统一高度/上下内边距，消除数值格与文字格的高低参差；
+     同时收紧间距与数值格最小宽度，让 13 个胶囊在常见桌面宽度都能排进一行、日历不再掉行。 */
   @media (min-width:821px){
-    .topbar-stats{gap:5px}
-    .topbar-stats .stat{flex:0 0 auto;min-width:0;padding:3px 6px;overflow:visible}
-    .topbar-stats .stat .stat-n{font-size:12.5px}
-    .topbar-stats .stat .stat-l{font-size:9px;max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap}
-    #kt-net-chip,#kt-est-chip,#ld-time-chip,#ld-month-chip,#ld-year-chip,#cal-block{min-width:80px;padding:4px 10px}
+    .topbar-stats{gap:4px;flex-wrap:nowrap}
+    .topbar-stats .stat{flex:0 0 auto;min-width:0;height:40px;box-sizing:border-box;padding:4px 7px;overflow:visible;justify-content:center}
+    .topbar-stats .stat .stat-n{font-size:12.5px;line-height:1.15}
+    .topbar-stats .stat .stat-l{font-size:9px;line-height:1.15;max-width:none;overflow:visible;text-overflow:clip;white-space:nowrap}
+    #kt-net-chip,#kt-est-chip,#ld-time-chip,#ld-month-chip,#ld-year-chip,#cal-block{min-width:76px;padding:4px 9px}
     #kt-net-chip .stat-n,#kt-est-chip .stat-n,#ld-time-chip .stat-n,#ld-month-chip .stat-n,#ld-year-chip .stat-n,#cal-block .stat-n{font-size:15px}
     #kt-net-chip .stat-l,#kt-est-chip .stat-l,#ld-time-chip .stat-l,#ld-month-chip .stat-l,#ld-year-chip .stat-l,#cal-block .stat-l{font-size:10px}
   }
@@ -5944,7 +5946,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261126-2225').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261130-0844').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -5958,7 +5960,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261126-2225 (单机)';
+    var V = '20261130-0844 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
