@@ -2437,27 +2437,53 @@ function _mergeList(larr, carr, tomb){
   });
   return out;
 }
-function mergeAdditions(local, cloud){
+function mergeAdditions(local, cloud, localDirty){
   const out = JSON.parse(JSON.stringify(cloud||{}));
+  const L=local||{}, C=out, dirty=!!localDirty;
   const tomb=new Map();
-  [((local||{}).trash||[]), (out.trash||[])].forEach(arr=>{
+  [((L||{}).trash||[]), (C.trash||[])].forEach(arr=>{
     (arr||[]).forEach(t=>{ if(t&&t.id!=null){ const d=Number(t.delAt||0)||0; if(d>(tomb.get(t.id)||0)) tomb.set(t.id,d); } });
   });
   /* 回收站自身按 id 去重，delAt 取最新 */
   const tm=new Map();
-  [((local||{}).trash||[]), (out.trash||[])].forEach(arr=>{
+  [((L||{}).trash||[]), (C.trash||[])].forEach(arr=>{
     (arr||[]).forEach(t=>{ if(!t||t.id==null) return; const p=tm.get(t.id); if(!p||(t.delAt||0)>(p.delAt||0)) tm.set(t.id,t); });
   });
-  out.trash=[...tm.values()];
-  ["backlog","today","done","routines","goals","keydays","assets"].forEach(k=>{
-    out[k]=_mergeList((local||{})[k], out[k], tomb);
+  C.trash=[...tm.values()];
+  ["backlog","today","done","routines","goals","keydays","assets","skills"].forEach(k=>{
+    C[k]=_mergeList(L[k], C[k], tomb);
   });
   ["notes","strat"].forEach(group=>{
-    const lG=(local&&local[group])||{}, cG=(out[group]=out[group]||{});
+    const lG=L[group]||{}, cG=(C[group]=C[group]||{});
     Object.keys(lG).forEach(cat=>{
       cG[cat]=_mergeList(lG[cat], cG[cat], tomb);
     });
     /* cloud 有但 local 没有的分类也保留（out 已含） */
+  });
+  /* 单机版构建注入的模块数据（开源节流 ktjl / 资产负债 bsheet）：
+     结构是「标量配置 + 若干数组」。通用合并不知道这些顶层字段，旧版直接取云端值，
+     导致本地新录入的节流/资产负债记录被云端旧副本覆盖（用户多次反馈"数据被复原"）。
+     规则：数组按 id 条目级合并（谁改得晚谁赢）；标量配置在本地有未推改动时本地优先，
+     否则云端为权威，避免把 A 端的新配置用 B 端旧副本冲掉。 */
+  const gt=new Map(tomb);   // 模块私有墓碑 = 全局墓碑 + 各模块自己的 del 列表
+  const addTomb=(g)=>{ const arr=(g&&g.del)||[]; (arr||[]).forEach(t=>{ if(t&&t.id!=null){ const d=Number(t.delAt||0)||0; if(d>(gt.get(t.id)||0)) gt.set(t.id,d); } }); };
+  addTomb(L.ktjl); addTomb(C.ktjl); addTomb(L.bsheet); addTomb(C.bsheet);
+  ["ktjl","bsheet"].forEach(function(group){
+    const lG=L[group], cG=C[group];
+    if(!lG || typeof lG!=="object" || Array.isArray(lG)) return;   // 本地无此模块 → 全用云端
+    if(!cG || typeof cG!=="object" || Array.isArray(cG)){ C[group]=JSON.parse(JSON.stringify(lG)); return; } // 云端无 → 用本地
+    Object.keys(lG).forEach(function(k){
+      const lv=lG[k];
+      if(k==="del"){   // 墓碑按 id 去重取 delAt 最新的（itemTime 不含 delAt，不能用 _mergeList）
+        const dm=new Map();
+        (lv||[]).concat(cG[k]||[]).forEach(t=>{ if(!t||t.id==null) return; const p=dm.get(t.id); if(!p||Number(t.delAt||0)>Number(p.delAt||0)) dm.set(t.id,t); });
+        cG[k]=[...dm.values()]; return;
+      }
+      if(Array.isArray(lv)){ cG[k]=_mergeList(lv, cG[k], gt); return; }
+      if(lv && typeof lv==="object") return;   // 嵌套对象保留云端（当前无此结构）
+      if(dirty || cG[k]===undefined) cG[k]=lv; // 本地脏/云端缺失 → 本地优先；否则云端权威
+    });
+    /* 云端有但本地没有的 key 保留（out 已含） */
   });
   return out;
 }
@@ -2487,7 +2513,7 @@ async function pullState(){
        改为先用时间戳合并本地+云端（谁改得晚谁赢），合并结果作为新 state，再推回云端。 */
     if(_dirty && _pulled){
       if(data&&data.data&&data.data.backlog){
-        const merged=mergeAdditions(state, data.data);
+        const merged=mergeAdditions(state, data.data, true);
         state=merged; state.done=state.done||[]; state.notes=state.notes||{};
         _lastCloudJson=canonStr(data.data); persist();
         pushState(true); setSync("已同步"); _endBoot();
@@ -2512,7 +2538,7 @@ async function pullState(){
       /* 本次改造：每次拉取都按条目修改时间合并（不只首拉）——
          否则已拉过后云端全量覆盖本地，A 端后改的条目会被 B 端较早的云端副本冲掉。
          同 id 取修改时间新的、删除以墓碑为准，谁后改谁赢。 */
-      const merged=mergeAdditions(state, data.data);
+      const merged=mergeAdditions(state, data.data, false);
       const pushMerged=(canonStr(merged)!==_cloudStr);   // 合并结果与云端不同 → 需回推（本地有更新的条目）
       const adopted=merged;
       state=adopted;
@@ -6048,7 +6074,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261130-1003').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261130-1100').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6062,7 +6088,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261130-1003 (单机)';
+    var V = '20261130-1100 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
@@ -6558,7 +6584,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
     var date=parseYmd(d.value)?d.value:ymd(new Date()),amount=num(a.value);
     if(!KIND[k.value]||!(amount>0)) return;
     var o=kt();
-    o.records.push({id:'kt'+Date.now()+Math.random().toString(36).slice(2,6),date:date,kind:k.value,name:(nm&&nm.value||'').trim(),amount:amount});
+    o.records.push({id:'kt'+Date.now()+Math.random().toString(36).slice(2,6),date:date,kind:k.value,name:(nm&&nm.value||'').trim(),amount:amount,_mt:Date.now()});
     syncPeriodToDate(date);   /* ① 统计分析自动跳到这笔账所属的期间 */
     if(folded) setFold(false);   /* 刚记的一笔要能立刻看见 */
     saveCfg(); resetForm(); renderAll();
@@ -6568,13 +6594,18 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
     var o=kt(),r=(o.records||[]).filter(function(x){return String(x.id)===editing;})[0]; if(!r){resetForm();return;}
     var d=$('kt-date'),k=$('kt-kind'),nm=$('kt-name'),a=$('kt-amount'),amount=num(a&&a.value);
     if(!d||!k||!KIND[k.value]||!(amount>0)) return;
-    r.date=parseYmd(d.value)?d.value:ymd(new Date()); r.kind=k.value; r.name=(nm&&nm.value||'').trim(); r.amount=amount;
+    r.date=parseYmd(d.value)?d.value:ymd(new Date()); r.kind=k.value; r.name=(nm&&nm.value||'').trim(); r.amount=amount; r._mt=Date.now();
     syncPeriodToDate(r.date);   /* ① 编辑保存改了日期也要同步 */
     saveCfg(); resetForm(); renderAll();
   }
   function delRec(){
     if(!editing) return;
-    var o=kt(); o.records=(o.records||[]).filter(function(x){return String(x.id)!==editing;});
+    var o=kt(), id=editing;
+    o.records=(o.records||[]).filter(function(x){return String(x.id)!==id;});
+    /* 删除墓碑：写进 ktjl.del（模块私有，不进回收站 UI），让条目级合并保持删除、不被其它端旧副本复活 */
+    if(!Array.isArray(o.del)) o.del=[];
+    o.del=o.del.filter(function(t){return !(t&&String(t.id)===String(id));});
+    o.del.push({id:id,delAt:Date.now()});
     saveCfg(); resetForm(); renderAll();
   }
   function renderAll(){ renderList(); renderParts(); renderCharts(); renderNumbers(); }
