@@ -2177,7 +2177,7 @@ function pactItems(kind, id){
       state.today=state.today.filter(x=>x.id!==id);
       delete state.exec[id];
       if(state.activeId===id) state.activeId=null;
-      save(); renderExec(); renderToday();
+      taskDel(id); save(); renderExec(); renderToday();
     }});
   } else if(kind==="routine"){
     const r=(state.routines||[]).find(x=>x.id===id); if(!r) return items;
@@ -2196,6 +2196,7 @@ function pactItems(kind, id){
     items.push({label:"加入今天", ok:true, run(){
       state.backlog=state.backlog.filter(x=>x.id!==id);
       state.today.push({id:t.id,title:t.title,diff:t.diff,fromBack:true,goalId:t.goalId,decompSeq:t.decompSeq,date:t.date||Date.now()});
+      taskUnDel(t.id);
       if(!state.activeId) setActive(t.id);
       renderToday(); setActiveMod("today");
       save(); renderBacklog();
@@ -2206,7 +2207,7 @@ function pactItems(kind, id){
     items.push({label:"删除", del:true, run(){
       if(t.decompSeq){ toast("该怪物由「目标分解」自动管理，请在目标分解区删除对应动作","warn"); return; }
       state.backlog=state.backlog.filter(x=>x.id!==id);
-      save(); renderBacklog();
+      taskDel(id); save(); renderBacklog();
     }});
   } else if(kind==="note" || kind.startsWith("note:")){
     /* 商务/生活备忘录：编辑 + 删除（合并进单个「⋯」键）；不再提供「→可选怪物」 */
@@ -2450,8 +2451,22 @@ function mergeAdditions(local, cloud, localDirty){
     (arr||[]).forEach(t=>{ if(!t||t.id==null) return; const p=tm.get(t.id); if(!p||(t.delAt||0)>(p.delAt||0)) tm.set(t.id,t); });
   });
   C.trash=[...tm.values()];
+  /* 任务删除墓碑（taskDel）：只作用于 today/backlog，绝不作用于 done。
+     原因：击败后 today 与 done 共用同一 id，若把任务墓碑套到 done 会误删已击败记录和积分。
+     备忘录/每日成长的墓碑仍在 state.trash，走上面的全局 tomb。 */
+  const ttomb=new Map();
+  [((L||{}).taskDel||[]), (C.taskDel||[])].forEach(arr=>{
+    (arr||[]).forEach(t=>{ if(t&&t.id!=null){ const d=Number(t.delAt||0)||0; if(d>(ttomb.get(t.id)||0)) ttomb.set(t.id,d); } });
+  });
+  /* taskDel 自身按 id 去重取 delAt 最新（itemTime 不含 delAt，不能用 _mergeList） */
+  const tdm=new Map();
+  [((L||{}).taskDel||[]), (C.taskDel||[])].forEach(arr=>{
+    (arr||[]).forEach(t=>{ if(!t||t.id==null) return; const p=tdm.get(t.id); if(!p||Number(t.delAt||0)>Number(p.delAt||0)) tdm.set(t.id,t); });
+  });
+  C.taskDel=[...tdm.values()];
   ["backlog","today","done","routines","goals","keydays","assets","skills"].forEach(k=>{
-    C[k]=_mergeList(L[k], C[k], tomb);
+    const useTomb = (k==="today"||k==="backlog") ? ttomb : tomb;
+    C[k]=_mergeList(L[k], C[k], useTomb);
   });
   ["notes","strat"].forEach(group=>{
     const lG=L[group]||{}, cG=(C[group]=C[group]||{});
@@ -2780,6 +2795,20 @@ function persist(){
   if(!ok && typeof toast==='function') toast("⚠️ 本机主存储写入失败，已写入备用存储；清缓存/换浏览器可能丢失，建议用「导出备份」", "warn");
 }
 function save(){ persist(); _dirty=true; pushState(); }
+/* 任务删除墓碑（私有，不进回收站 UI）：删除 today/backlog 任务时记 {id,delAt}，
+   合并时按 id 保持删除、不被其它端旧副本复活。只用在这些列表，绝不影响 done
+   （击败记录 today 与 done 共用 id，若全局套墓碑会误删已击败记录和积分）。 */
+function taskDel(id){
+  if(id==null) return;
+  state.taskDel=state.taskDel||[];
+  state.taskDel=state.taskDel.filter(t=>!(t&&String(t.id)===String(id)));
+  state.taskDel.push({id:id,delAt:Date.now()});
+}
+/* 任务重新加入（backlog→today / done 恢复）时清墓碑，否则会被合并再次判为已删除 */
+function taskUnDel(id){
+  if(!state.taskDel||id==null) return;
+  state.taskDel=state.taskDel.filter(t=>!(t&&String(t.id)===String(id)));
+}
 const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc = s => (s??"").toString().replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const DIFF_LABEL={"普通":"宵小","挑战":"恶霸","困难":"精锐"};const badge = d => `<span class="badge ${d==='困难'?'b-h':d==='挑战'?'b-c':d==='特殊'?'b-s':'b-n'}">${DIFF_LABEL[d]||d}</span>`;
@@ -4721,7 +4750,7 @@ function editTaskFields(t, rerender){
 document.getElementById("list-backlog").addEventListener("click",e=>{
   const b=e.target.closest("button[data-act]"); if(!b) return;
   const id=b.dataset.id;
-  if(b.dataset.act==="delBack"){ const tt=state.backlog.find(x=>x.id===id); if(tt&&tt.decompSeq){ toast("该怪物由「目标分解」自动管理，请在目标分解区删除对应动作","warn"); return; } state.backlog=state.backlog.filter(t=>t.id!==id); }
+  if(b.dataset.act==="delBack"){ const tt=state.backlog.find(x=>x.id===id); if(tt&&tt.decompSeq){ toast("该怪物由「目标分解」自动管理，请在目标分解区删除对应动作","warn"); return; } state.backlog=state.backlog.filter(t=>t.id!==id); taskDel(id); }
   if(b.dataset.act==="editBack"){
     const t=state.backlog.find(x=>x.id===id); if(!t) return;
     editTaskFields(t, ()=>{ renderBacklog(); renderGoals(); renderHabits(); }); return;
@@ -4730,6 +4759,7 @@ document.getElementById("list-backlog").addEventListener("click",e=>{
     const t=state.backlog.find(x=>x.id===id); if(!t) return;
     state.backlog=state.backlog.filter(x=>x.id!==id);
     state.today.push({id:t.id,title:t.title,diff:t.diff,fromBack:true,goalId:t.goalId,decompSeq:t.decompSeq,date:t.date||Date.now()});
+    taskUnDel(t.id);
     if(!state.activeId) setActive(t.id);
     renderToday();
     setActiveMod("today");
@@ -4854,7 +4884,7 @@ document.getElementById("list-today").addEventListener("change",e=>{
       state.today=state.today.filter(x=>x.id!==id);
       delete state.exec[id];
       if(state.activeId===id) state.activeId=null;
-      save(); renderExec(); renderToday();
+      taskDel(id); save(); renderExec(); renderToday();
     }
     return;
   }
@@ -4892,7 +4922,7 @@ document.getElementById("list-today").addEventListener("click",e=>{
     state.today=state.today.filter(x=>x.id!==id);
     delete state.exec[id];
     if(state.activeId===id) state.activeId=null;
-    save(); renderExec(); renderToday();
+    taskDel(id); save(); renderExec(); renderToday();
     return;
   }
   /* v=20261010-1740 当天表里的每日怪物行（手机极简下的 编辑/删除，与「每日怪物」列表同源） */
@@ -5268,6 +5298,7 @@ document.getElementById("list-done").addEventListener("click",e=>{
       const ex=state.today.find(x=>x.id===id);
       if(ex){ ex.done=false; ex.skipped=false; }   // 已在当天表：仅取消完成标记
       else { state.today.push({id:d.id,title:d.title,diff:d.diff,fromBack:d.fromBack,goalId:d.goalId,date:d.doneAt||Date.now()}); }  // 不在当天表则补回
+      taskUnDel(id);   // 恢复回当天表：清删除墓碑，防止合并时再次被判为已删除
     }
     renderToday(); renderRoutines();
   }
@@ -6074,7 +6105,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261130-1100').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261201-0900').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6088,7 +6119,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261130-1100 (单机)';
+    var V = '20261201-0900 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
