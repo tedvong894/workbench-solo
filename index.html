@@ -2528,6 +2528,15 @@ function mergeAdditions(local, cloud, localDirty){
     (arr||[]).forEach(t=>{ if(!t||t.id==null) return; const p=tdm.get(t.id); if(!p||Number(t.delAt||0)>Number(p.delAt||0)) tdm.set(t.id,t); });
   });
   C.taskDel=[...tdm.values()];
+  /* doneArchive（已击败压缩存档）是标量对象：{pts,count,byDay}。
+     两端都保留：pts/count 取最大（只增不减），byDay 按日期取最大，避免旧副本把存档分冲掉。 */
+  if(L.doneArchive || C.doneArchive){
+    const la=L.doneArchive||{}, ca=C.doneArchive||{};
+    const out={pts:Math.max(Number(la.pts)||0,Number(ca.pts)||0), count:Math.max(Number(la.count)||0,Number(ca.count)||0), byDay:{}};
+    const days=new Set([...Object.keys(la.byDay||{}),...Object.keys(ca.byDay||{})]);
+    days.forEach(k=>{ out.byDay[k]=Math.max(Number((la.byDay||{})[k])||0, Number((ca.byDay||{})[k])||0); });
+    C.doneArchive=out;
+  }
   ["backlog","today","done","routines","goals","keydays","assets","skills"].forEach(k=>{
     /* taskDel 墓碑作用于 today/backlog/routines（任务本体三处）。
        routines 的击败记录是 state.done 里另建的 uid() 新 id（routineId 指向 routine，非同 id），
@@ -2605,6 +2614,7 @@ async function pullState(){
       if(data&&data.data&&data.data.backlog){
         const merged=mergeAdditions(state, data.data, true);
         state=merged; state.done=state.done||[]; state.notes=state.notes||{};
+        compactDoneArchive(state);   /* 已击败超3天明细压缩进存档 */
         _lastCloudJson=canonStr(data.data); persist();
         pushState(true); setSync("已同步"); _endBoot();
         runSoloRefresh(); renderAll();
@@ -2658,9 +2668,11 @@ async function pullState(){
       (state.habits||[]).forEach(h=>{ if(!("imp" in h)) h.imp="1"; });
       normalizeActiveHabitSeq();
       if(state.activeId && !state.exec[state.activeId]) state.exec[state.activeId]={steps:[],tracking:""};
+      /* 拉取合并后压缩 done：超 3 天明细并入 doneArchive，随后 persist + 回推云端（一次性把存量 500 条降下来） */
+      const _compacted=compactDoneArchive(state);
       _pulled=true; _lastCloudJson=_cloudStr; persist(); renderAll(); setSync("已同步"); _endBoot();
       runSoloRefresh();   // 注入模块（生活仪表/开源节流/技能/资产负债）私有 render 不在 renderAll 内，拉取后单独刷新
-      if(pushMerged) pushState(true);   // 把离线新增推回云端
+      if(pushMerged || _compacted) pushState(true);   // 把离线新增 / 压缩结果推回云端
     } else { _pulled=true; setSync("已同步"); _endBoot(); }
   }catch(e){ setSync("同步失败"); }
 }
@@ -2704,6 +2716,7 @@ async function pullFromCloud(manual){
     normalizeActiveHabitSeq();
     if(state.activeId && !state.exec[state.activeId]) state.exec[state.activeId]={steps:[],tracking:""};
     trashPurge(); rolloverDay();
+    compactDoneArchive(state);   /* 手动拉取后也压缩超3天明细 */
     _pulled=true; _dirty=false; _lastCloudJson=canonStr(state);
     persist(); renderAll(); setSync("已同步");
     runSoloRefresh();   // 注入模块私有 render 刷新（同 pullState）
@@ -3788,11 +3801,38 @@ function recomputeDonePtsV1505(st){
 }
 
 const GOAL_BONUS = 200;   /* 目标达成一次性奖励 */
-/* 累积经验值 = 全部真实经验值：已击败怪物的实得经验值（含加成，无 promo 虚分）+ 目标达成奖励。经验值统计按实际。 */
+/* ==== 已击败记录 3 天滚动保留 + 压缩存档（20261202）====
+   为控制 Supabase 流量：done 明细只保留最近 3 天，更早的记录压缩进 doneArchive（累计分 + 按天得分），
+   体积从 ~100KB 降到几 KB。积分/等级/经验曲线通过下面的 archivePts 合并读取，完全不受影响。 */
+const DONE_KEEP_DAYS = 3;
+function archivePts(st){ const a=(st||state).doneArchive; return a&&typeof a.pts==="number"?a.pts:0; }
+/* 把超过 3 天的 done 明细压缩进存档，幂等；在启动时与拉取后调用 */
+function compactDoneArchive(st){
+  st=st||state;
+  const days=DONE_KEEP_DAYS;
+  const cutoff=new Date(); cutoff.setHours(0,0,0,0); cutoff.setDate(cutoff.getDate()-(days-1));
+  const cut=cutoff.getTime();
+  const keep=[], old=[];
+  (st.done||[]).forEach(d=>{
+    if(d && d.doneAt && d.doneAt<cut && !d.promo) old.push(d);
+    else keep.push(d);   /* promo 永久记录与无 doneAt 的老记录一律保留 */
+  });
+  if(!old.length) return false;
+  const a=st.doneArchive=st.doneArchive||{pts:0,byDay:{},count:0};
+  a.pts=Number(a.pts)||0; a.count=Number(a.count)||0; a.byDay=a.byDay||{};
+  old.forEach(d=>{
+    const p=donePoints(d); a.pts+=p; a.count+=1;
+    const k=dayStr(d.doneAt); a.byDay[k]=(a.byDay[k]||0)+p;
+  });
+  st.done=keep;
+  return true;
+}
+/* 累积经验值 = 全部真实经验值：存档分 + 近3天已击败 + 目标达成奖励。 */
 function totalScore(){ return taskScore(); }
 function taskScore(st){
   st = st || state;
-  return (st.done||[]).filter(d=>!d.promo).reduce((a,d)=>a+donePoints(d),0)
+  return archivePts(st)
+       + (st.done||[]).filter(d=>!d.promo).reduce((a,d)=>a+donePoints(d),0)
        + (st.goals||[]).filter(g=>g.doneAt).length * GOAL_BONUS;
 }
 function specialCount(st){
@@ -3814,9 +3854,11 @@ function dedupePromos(st){
   });
 }
 
-/* 全部历史按天汇总经验值（不受近30天限制，供各周期视图使用） */
+/* 全部历史按天汇总经验值（存档的按天分 + 近3天明细，供各周期视图使用） */
 function allTrendData(){
   const sums={};
+  const arch=(state.doneArchive&&state.doneArchive.byDay)||{};
+  Object.keys(arch).forEach(k=>{ sums[k]=(sums[k]||0)+(Number(arch[k])||0); });
   (state.done||[]).forEach(d=>{ if(!d.doneAt || d.promo) return; const k=dayStr(d.doneAt); sums[k]=(sums[k]||0)+donePoints(d); });
   (state.goals||[]).forEach(g=>{ if(!g.doneAt) return; const k=dayStr(g.doneAt); sums[k]=(sums[k]||0)+GOAL_BONUS; });
   return sums;
@@ -6183,6 +6225,8 @@ setActiveMod(_ui0.active && document.getElementById("p-"+_ui0.active) ? _ui0.act
    pullState 内部规则：本地脏(_dirty)且已拉过→先推不拉（避免旧本地覆盖云端）；
    本地干净→拉云端，指纹比对没变则跳过渲染；syncNow 在 isEditing 时跳过，不打断输入。
    首次拉取用 mergeAdditions 合并本地离线新增，不会用云端覆盖本地独有数据。 */
+/* 启动时先压缩本地存量 done（超 3 天明细 → doneArchive），再推/拉，避免把 500 条旧明细又推上云 */
+compactDoneArchive();
 if(SYNCCFG.enabled){
   /* 先补传上次关闭时没确认成功的改动，成功后才拉云端——串行，避免两路异步互相覆盖 */
   flushPendingExit().then(()=>pullState());   // 开门：补传 → 拉一次
@@ -6272,7 +6316,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261202-2116').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261202-2140').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6286,7 +6330,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261202-2116 (单机)';
+    var V = '20261202-2140 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
