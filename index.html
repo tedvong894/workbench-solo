@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-page-node-id="svzZYeojSBVlhCixfeQmTk">
 <head data-page-node-id="mkXkNmurFZYyvNhVvThmWr">
 <meta charset="UTF-8" data-page-node-id="BACm8wS4FtKub6f1gSN51k" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" data-page-node-id="uxFEyvqdpdBUghMJUp4qbt" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" data-page-node-id="uxFEyvqdpdBUghMJUp4qbt" />
 <meta name="apple-mobile-web-app-capable" content="yes" data-page-node-id="hSVaWwnAbs3yAXGwbNjYmE" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" data-page-node-id="7F8XFlaOsoHCM0nJBcI1zJ" />
 <meta name="apple-mobile-web-app-title" content="工作台" data-page-node-id="wk2kABK8E0IOASFRGFFWo3" />
@@ -78,7 +78,7 @@
   }
   *{box-sizing:border-box}
   html,body{margin:0}
-  html{touch-action:pan-x pan-y}   /* 禁止双指捏合缩放（配合 viewport 与 gesture 事件三重保险） */
+  html{touch-action:pan-x pan-y pinch-zoom}   /* 本次允许双指捏合缩放：放大后可用双指缩小恢复（保留 pan-x/pan-y 正常滚动） */
   .trend-chart{padding:6px 4px 2px}
   /* 苹果健康式：分段切换 + 大字日均 + 统计范围 */
   .trend-seg{display:flex;background:#f1f2f7;border-radius:12px;padding:3px;margin:0 0 12px}
@@ -2152,6 +2152,7 @@ let IS_PHONE = _calcPhone();
 /* 手机模式下重申一次 viewport：iPhone「请求桌面网站」时 Safari 可能放大视口到 980px，
    重写 meta 尝试拉回 device-width（若 Safari 忽略也无副作用），保证手机版式不跑偏 */
 if(IS_PHONE){
+  /* 本次不写 maximum-scale/user-scalable：允许 iOS 双指放大与缩小（放大后能缩回来） */
   try{ const m=document.querySelector('meta[name="viewport"]'); if(m) m.setAttribute('content','width=device-width, initial-scale=1.0, viewport-fit=cover'); }catch(e){}
 }
 
@@ -6118,36 +6119,12 @@ function applyModOrder(mo){
 }
 applyModOrder(_ui0.modOrder);
 
-/* 禁止手指缩放 + 放大后自动复位（v20261202-2110）
-   旧版 gesturestart/gesturechange 都 preventDefault：一旦 iOS 把页面放大（输入框字号<16px 聚焦自动放大、
-   双击、系统无障碍缩放），双指缩小手势也被 gesturechange 拦住 → 用户卡在放大态无法恢复。
-   修法：① 只拦 gesturestart 防主动放大，不再拦 gesturechange（放开缩小）；
-        ② visualViewport 监控 scale，非 1 时自动复位到 1，任何方式放大都能恢复原尺寸；
-        ③ 手机端输入框强制 16px（见 mobileStyleOverride），从根上杜绝 iOS 聚焦自动放大。 */
-document.addEventListener("gesturestart", e=>e.preventDefault());
-/* gesturechange 不再 preventDefault，允许用户双指缩小恢复 */
-(function autoResetPageZoom(){
-  const vpMeta=document.querySelector('meta[name=viewport]');
-  if(!vpMeta || !window.visualViewport) return;
-  const base=vpMeta.content;
-  let resetting=false, timer=null;
-  function reset(){
-    if(resetting) return;
-    resetting=true;
-    try{
-      /* 先临时改 initial-scale 强制 iOS 重新应用 viewport，再还原（复位放大态的标准手法） */
-      vpMeta.content=base.replace(/(initial-scale\s*=\s*)[^,]+/, '$11.0001');
-      setTimeout(()=>{ vpMeta.content=base; resetting=false; }, 80);
-    }catch(e){ resetting=false; }
-  }
-  function onVV(){
-    const vv=window.visualViewport;
-    if(vv && vv.scale>1.02){ clearTimeout(timer); timer=setTimeout(reset, 150); }  // 松手后复位，避免放大过程中抖动
-  }
-  window.visualViewport.addEventListener('resize', onVV);
-  /* 输入结束（焦点离开）复位一次：覆盖"点输入框被放大→输完"的场景 */
-  document.addEventListener('focusout', ()=>setTimeout(reset, 60));
-})();
+/* 缩放策略改为「放大/缩小都放开」（用户明确要求）：
+   保留 iOS 输入框聚焦自动放大 + 用户主动双指放大，同时必须支持双指缩小恢复。
+   移除了三层拦截：① viewport 的 maximum-scale/user-scalable（手机端 1673 行已重申放开，桌面 meta 保留兼容）；
+   ② html 的 touch-action:pan-x pan-y 改为 pinch-zoom 允许捏合；
+   ③ 删掉 gesturestart/gesturechange preventDefault 和自动复位（自动复位会把用户主动放大的画面缩回去，与新需求冲突）。
+   现在放大后双指捏合即可缩小，完全由用户掌控。 */
 
 /* 移动端：把 .app 高度锁到真实可视高度，并动态同步 fixed 顶栏高度给 stage 的 padding-top */
 (function lockMobileAppHeight(){
@@ -6250,8 +6227,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
   function apply(){
     if(window.innerWidth<=820){
       s.textContent=`
-        /* 输入框字号≥16px：低于此值 iOS Safari 聚焦时会自动放大页面，且放大后卡住缩不回来 */
-        input,select,textarea,input[type=number],input[type=text],input[type=date],input[type=month]{font-size:16px!important}
+        /* 撤销 16px 强制：数字放大后视觉不协调；改为保留原字号 + 放开双指缩放 */
         .item.compact,.idea-item.compact,.exec-task{display:block!important;padding:12px 13px!important}
         .item.compact .row1,.idea-item.compact .row1,.exec-task .row1{display:block!important;width:100%!important}
         .item.compact .row1>*,.idea-item.compact .row1>*,.exec-task .row1>*{display:inline!important;vertical-align:middle!important;margin-right:6px!important}
@@ -6296,7 +6272,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261202-2112').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261202-2116').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6310,7 +6286,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261202-2112 (单机)';
+    var V = '20261202-2116 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
