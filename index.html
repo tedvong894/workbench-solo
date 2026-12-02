@@ -2467,6 +2467,19 @@ function itemTime(x){
   if(!x) return 0;
   return Number(x._mt || x.doneAt || x.date || x.createdAt || x.ts || x.updatedAt || 0)||0;
 }
+/* 完成态权重：击败/失败是终态，不能被"时间戳相等的未完成旧副本"盖回去。
+   根因场景：老版本打的 done/skip 没有 _mt/doneAt，只有 date（创建时间），
+   两端 date 相同 → itemTime 相等 → 旧逻辑 >= 取本地未完成副本 → 电脑端击败后手机端又变回未完成。
+   修订：itemTime 相等时，比较完成态权重（有 done/skipped/今日 doneDates 的一方胜）。 */
+function stateRank(x){
+  if(!x) return 0;
+  let r=0;
+  if(x.done===true) r+=4;
+  if(x.skipped===true) r+=4;
+  const dd=x.doneDates;
+  if(dd){ const ds=dayStr(); if(dd[ds]==="done"||dd[ds]==="skip") r+=4; }
+  return r;
+}
 function _mergeList(larr, carr, tomb){
   const l=larr||[], c=carr||[];
   const map=new Map();
@@ -2475,7 +2488,10 @@ function _mergeList(larr, carr, tomb){
     if(!x||x.id==null) return;
     const cur=map.get(x.id);
     if(!cur){ map.set(x.id, x); return; }
-    map.set(x.id, (itemTime(x)>=itemTime(cur)) ? x : cur);   // 同 id 取修改时间新的
+    const lt=itemTime(x), ct=itemTime(cur);
+    /* 时间不同 → 取新的；时间相同 → 完成态权重高的胜（防已击败/已失败被旧副本盖回） */
+    const pick = (lt!==ct) ? (lt>ct?x:cur) : (stateRank(x)>=stateRank(cur)?x:cur);
+    map.set(x.id, pick);
   });
   const out=[];
   map.forEach((x,id)=>{
@@ -6251,7 +6267,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261202-1120').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261202-1310').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6265,7 +6281,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261202-1120 (单机)';
+    var V = '20261202-1310 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
