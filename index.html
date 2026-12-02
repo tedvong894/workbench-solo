@@ -2444,9 +2444,16 @@ function flushPendingExit(){
 }
 document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") pushOnExit(); });
 window.addEventListener("pagehide",pushOnExit);
+/* 手机端同步根治①：焦点残留 ≠ 正在输入。
+   旧版只要输入框还有焦点就永久跳过自动拉取——手机上点过备忘录输入框后焦点一直留着，
+   30 秒轮询 + 回前台拉取全部被 isEditing() 挡掉，表现就是「手机端一直不同步」。
+   现在只有最近 4 秒真的敲过键才算正在输入，停手 4 秒后自动恢复拉取。 */
+let _lastInputAt=0;
+document.addEventListener("input", ()=>{ _lastInputAt=Date.now(); }, true);
 function isEditing(){
   const a=document.activeElement;
-  return !!(a && (a.tagName==="INPUT" || a.tagName==="TEXTAREA" || a.isContentEditable));
+  if(!(a && (a.tagName==="INPUT" || a.tagName==="TEXTAREA" || a.isContentEditable))) return false;
+  return (Date.now()-_lastInputAt) < 4000;
 }
 /* ===== 条目级时间戳合并（本次改造）：多端同步按「谁改得晚谁赢」，删除以墓碑为准 =====
    老版 mergeAdditions 以云端为底、把本地独有的 id 一律当「离线新增」加回，
@@ -2547,19 +2554,27 @@ function mergeAdditions(local, cloud, localDirty){
 }
 
 /* 一键刷新：与云端【合并】最新数据（本地∪云端，双向不丢），合并结果写回云端保证各端收敛 */
-async function syncNow(manual){
+/* 手机端同步根治③：12 秒超时 + finally 释放锁。
+   旧版 await pullState() 遇到弱网挂起时 _refreshing 永远是 true，之后所有轮询/回前台
+   全被 `if(_refreshing) return` 挡掉——手机信号一差就再也不同步。 */
+function withTimeout(p, ms){
+  return Promise.race([p, new Promise(function(_,rej){ setTimeout(function(){ rej(new Error("同步超时")); }, ms); })]);
+}
+async function syncNow(manual, opts){
+  opts=opts||{};
   if(_refreshing) return;
   const sb=sbClient(); if(!sb){ if(manual) toast("未开启云同步，无云端数据可拉","warn"); return; }
-  if(!manual && isEditing()) return;   // 自动刷新不打断输入
+  if(!manual && !opts.force && isEditing()) return;   // 自动轮询不打断打字；回前台 force 拉取不受此限
   _refreshing=true;
   try{
-    await pullState();
+    await withTimeout(pullState(), 12000);
     if(manual) toast("已与云端合并最新数据","ok");
   }catch(e){
     setSync("同步失败");
     if(manual) toast("同步失败："+(e.message||e),"warn");
+  }finally{
+    _refreshing=false;
   }
-  _refreshing=false;
 }
 async function pullState(){
   const sb=sbClient(); if(!sb) return;
@@ -2837,7 +2852,10 @@ function persist(){
   try { localStorage.setItem('workbench_solo_backup_v1', json); } catch(e){}  // 滚动快照：最近一份成功状态
   if(!ok && typeof toast==='function') toast("⚠️ 本机主存储写入失败，已写入备用存储；清缓存/换浏览器可能丢失，建议用「导出备份」", "warn");
 }
-function save(){ persist(); _dirty=true; pushState(); }
+/* 手机端同步根治②：本地一有改动就立刻推一次云端（250ms 防抖合并连击）。
+   旧版 save() 调 pushState()（不带 force），在 auto:false 手动模式下被直接 return，
+   备忘录/任务编辑完根本不上云，只能等 30 秒轮询或关页面兜底——手机切后台不关页就迟迟不同步。 */
+function save(){ persist(); _dirty=true; pushState(true); }
 /* 任务删除墓碑（私有，不进回收站 UI）：删除 today/backlog 任务时记 {id,delAt}，
    合并时按 id 保持删除、不被其它端旧副本复活。只用在这些列表，绝不影响 done
    （击败记录 today 与 done 共用 id，若全局套墓碑会误删已击败记录和积分）。 */
@@ -6147,13 +6165,18 @@ setActiveMod(_ui0.active && document.getElementById("p-"+_ui0.active) ? _ui0.act
 if(SYNCCFG.enabled){
   /* 先补传上次关闭时没确认成功的改动，成功后才拉云端——串行，避免两路异步互相覆盖 */
   flushPendingExit().then(()=>pullState());   // 开门：补传 → 拉一次
-  /* 从后台切回前台也拉一次：syncNow 内部有 isEditing 保护，正在输入时不打断；
-     云端内容没变时 pullState 用指纹比对直接返回、不重渲染。 */
-  document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") syncNow(false); });
+  /* 手机端同步根治④：回前台/回页面/恢复网络 三保险。
+     iOS Safari 从后台回来 focus 经常不触发，visibilitychange 有时也漏；
+     pageshow(e.persisted) 覆盖 BFCache 恢复，online 覆盖弱网恢复。
+     统一走 force=true：即使输入框还留着焦点也拉（isEditing 只挡 30 秒轮询）。
+     云端没变时 pullState 指纹比对直接返回、不重渲染，不会打断输入。 */
+  const syncOnShow=()=>syncNow(false,{force:true});
+  document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") syncOnShow(); });
+  window.addEventListener("pageshow", (e)=>{ if(e && e.persisted) syncOnShow(); });
+  window.addEventListener("focus", syncOnShow);
+  window.addEventListener("online", syncOnShow);
   /* 30秒轮询双向：本地脏→推云端；本地干净→拉云端。页面不可见时跳过，省资源。 */
   setInterval(()=>{ if(document.visibilityState==="visible") syncNow(false); }, 30000);
-  /* 窗口重新获得焦点也拉一次：电脑端切回窗口可能不触发 visibilitychange */
-  window.addEventListener("focus", ()=>syncNow(false));
 }
 else _endBoot();                                  // 离线模式：本地数据渲染完即结束 boot 抑制
 setTimeout(_endBoot, 3000);                       // 兜底：云拉取挂起也不长期阻塞正常升级特效
@@ -6227,7 +6250,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261202-1045').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261202-1105').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6241,7 +6264,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261202-1045 (单机)';
+    var V = '20261202-1105 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
