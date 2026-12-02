@@ -4703,7 +4703,7 @@ function renderDailyOpt(){
     const statusTag = st==="done" ? '<span class="r-state on">今日已击败</span>'
                     : st==="skip" ? '<span class="r-state end">今日已失败</span>'
                     : picked       ? '<span class="r-state on">今日已选入</span>' : '';
-    return `<div class="item compact" data-id="${r.id}" data-sort-key="dailyopt">
+    return `<div class="item compact ${st==='done'?'done':(st==='skip'?'skip':'')}" data-id="${r.id}" data-sort-key="dailyopt">
       <div class="row1">
         ${badge(r.diff)}<div class="title">${esc(r.title)}</div>${linkItemSelHtml(r)}${IS_PHONE?'':'<span class="dailyopt-badge">每日</span>'}${IS_PHONE?'':statusTag}${IS_PHONE?'':`<span class="r-range">${range}</span>`}${IS_PHONE?'':(streak>0?`<span class="r-streak">连续 ${streak} 天</span>`:'')}${IS_PHONE?'':(total>0?`<span class="meta">累计 ${total} 次</span>`:'')}
         <div class="acts">
@@ -5175,7 +5175,9 @@ function todayItemHtml(t){
   /* v=20261014-1520 手机极简：截止/递延/多日/关联/状态文案/「操作」下拉 全不渲染，
      行内只给 1 个「⋯」键，点开底部面板给出 击败/失败/编辑/删除（与桌面按钮同源） */
   if(IS_PHONE){
-    return `<div class="item compact" data-id="${t.id}" data-sort-key="today">
+    /* 手机极简也必须输出 done/skip 状态 class：CSS 的划线(.item.compact.done/.skip .title)挂在这些 class 上，
+       之前手机分支漏了 → 已击败/已失败的当天怪物在手机端不显示划掉记号 */
+    return `<div class="item compact ${sk?'skip':(dn?'done':'')}" data-id="${t.id}" data-sort-key="today">
       <div class="row1">
         ${badge(t.diff)}${noSortMark(t)}<div class="title">${esc(t.title)}</div>
         <div class="acts">${pactBtn(t.id,"today")}</div>
@@ -6225,7 +6227,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261201-0940').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261202-1045').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6239,7 +6241,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261201-0940 (单机)';
+    var V = '20261202-1045 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
