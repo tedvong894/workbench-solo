@@ -5964,9 +5964,13 @@ function renderAll(){
 /* ===== 项目板块（v20261215）：名称/内容/实施阶段(起止日期)/实施效果/是否继续/综合评分1-100 =====
    纯记录模块：综合评分不进入 taskScore/等级，只作展示与排序。数据存 state.projects。 */
 const PRJ_OPEN={};   /* 折叠状态：默认收起 */
+/* 🔴 v20261215-1530：实施效果/是否继续/综合评分是「到期后复盘」字段——
+   只有结束日期 ≤ 今天(projectDue=true)才显示与可填；未到期/无日期一律不出现。 */
+function projectDue(p){ return !!(p && p.end && dayStr() >= p.end); }
 function renderProject(){
   const el=document.getElementById("list-project"); if(!el) return;
   const arr=[...(state.projects||[])].sort((a,b)=>
+    (projectDue(a)?1:0)-(projectDue(b)?1:0) ||          /* 未到期（进行中）排前 */
     (a.continue===false?1:0)-(b.continue===false?1:0) ||
     (b.score||0)-(a.score||0) ||
     (b.createdAt||0)-(a.createdAt||0));
@@ -5975,10 +5979,11 @@ function renderProject(){
   if(cnt) cnt.textContent=activeN;
   const chipN=document.getElementById("st-project");   /* 顶栏快捷格：与左侧计数同源 */
   if(chipN) chipN.textContent=activeN;
-  if(!arr.length){ el.innerHTML='<div class="prj-empty">还没有项目。点下方「＋ 添加项目」记录一个：名称、内容、实施起止日期、实施效果、是否继续、综合评分（1–100）。评分只是记录，不影响经验值与等级。</div>'; return; }
+  if(!arr.length){ el.innerHTML='<div class="prj-empty">还没有项目。点下方「＋ 添加项目」记录名称、内容与实施起止日期。实施效果、是否继续、综合评分（1–100）会在实施结束日期到了之后才出现。评分只是记录，不影响经验值与等级。</div>'; return; }
   const fmtD=v=>v?String(v).slice(5).replace('-','/'):'—';
   el.innerHTML=arr.map(p=>{
     const open=PRJ_OPEN[p.id]===true;
+    const due=projectDue(p);                  /* 未到期：复盘三项一律不显示 */
     const score=Math.max(0,Math.min(100,Number(p.score)||0));
     const on=p.continue!==false;
     const content=(p.content||'').trim(), effect=(p.effect||'').trim();
@@ -5986,14 +5991,14 @@ function renderProject(){
     const body=open?`<div class="prj-body">
       ${dates}
       ${content?`<div class="prj-row"><span class="prj-k">内容</span><span class="prj-v">${esc(content)}</span></div>`:''}
-      ${effect?`<div class="prj-row"><span class="prj-k">实施效果</span><span class="prj-v">${esc(effect)}</span></div>`:''}
-      <div class="prj-row"><span class="prj-k">综合评分 ${score} / 100</span><span class="prj-scorebar"><i style="width:${score}%"></i></span></div>
+      ${due?effect?`<div class="prj-row"><span class="prj-k">实施效果</span><span class="prj-v">${esc(effect)}</span></div>`:'':''}
+      ${due?`<div class="prj-row"><span class="prj-k">综合评分 ${score} / 100</span><span class="prj-scorebar"><i style="width:${score}%"></i></span></div>`:''}
     </div>`:'';
-    return `<div class="prj-card ${on?'':'stopped'}" data-id="${p.id}">
+    return `<div class="prj-card ${(due&&!on)?'stopped':''}" data-id="${p.id}">
       <div class="prj-head" data-act="prjToggle" data-id="${p.id}">
         <span class="twisty">${open?'\u25BE':'\u25B8'}</span>
         <span class="prj-name">${esc(p.name||'未命名项目')}</span>
-        <span class="prj-badges"><span class="prj-tag ${on?'on':'off'}">${on?'继续':'停止'}</span><span class="prj-tag score">${score}分</span></span>
+        <span class="prj-badges">${due?`<span class="prj-tag ${on?'on':'off'}">${on?'继续':'停止'}</span><span class="prj-tag score">${score}分</span>`:`<span class="prj-tag">实施中</span>`}</span>
         <span class="acts"><button class="icon-btn" data-act="prjEdit" data-id="${p.id}">编辑</button><button class="icon-btn" data-act="prjDel" data-id="${p.id}">删除</button></span>
       </div>${body}
     </div>`;
@@ -6001,6 +6006,7 @@ function renderProject(){
 }
 function projectForm(p){
   p=p||{};
+  const due=projectDue(p);      /* 未到期：弹层里也不出现复盘三项 */
   return openEditModal({
     title: p.id?'编辑项目':'添加项目',
     bodyBuilder:()=>{
@@ -6014,7 +6020,7 @@ function projectForm(p){
             <input type="date" id="ed-prj-end" value="${esc(p.end||'')}" style="flex:1">
           </div>
         </div>
-        <div class="edit-row"><label>实施效果</label><textarea id="ed-prj-effect" placeholder="做成了什么、有什么结果…">${esc(p.effect||'')}</textarea></div>
+        ${due?`<div class="edit-row"><label>实施效果</label><textarea id="ed-prj-effect" placeholder="做成了什么、有什么结果…">${esc(p.effect||'')}</textarea></div>
         <div class="edit-row"><label>是否继续</label>
           <select id="ed-prj-cont"><option value="yes" ${p.continue!==false?'selected':''}>继续</option><option value="no" ${p.continue===false?'selected':''}>停止</option></select>
         </div>
@@ -6024,22 +6030,22 @@ function projectForm(p){
             <span class="range-val" data-range-for="ed-prj-score" style="min-width:52px">${Math.max(1,Math.min(100,Number(p.score)||60))}分</span>
             <input type="number" id="ed-prj-score-num" min="1" max="100" step="1" value="${Math.max(1,Math.min(100,Number(p.score)||60))}" style="width:72px">
           </div>
-        </div>`;
+        </div>`:`<div class="edit-row"><span class="prj-tag">实施效果 / 是否继续 / 综合评分将在实施结束日期到了之后出现</span></div>`}`;
       return {html,collect:(root)=>{
         const name=root.querySelector("#ed-prj-name").value.trim();
         if(!name){ toast("项目名称不能为空","warn"); return false; }
-        let score=parseInt(root.querySelector("#ed-prj-score-num").value,10);
-        if(!isFinite(score)) score=parseInt(root.querySelector("#ed-prj-score").value,10)||60;
-        score=Math.max(1,Math.min(100,score));
         const start=root.querySelector("#ed-prj-start").value||'';
         const end=root.querySelector("#ed-prj-end").value||'';
         if(start&&end&&end<start){ toast("结束日期不能早于开始日期","warn"); return false; }
-        return {name,
-          content:root.querySelector("#ed-prj-content").value.trim(),
-          start, end,
+        const base={name, content:root.querySelector("#ed-prj-content").value.trim(), start, end};
+        if(!due) return base;   /* 未到期：不读不写复盘三项，保留原值 */
+        let score=parseInt(root.querySelector("#ed-prj-score-num").value,10);
+        if(!isFinite(score)) score=parseInt(root.querySelector("#ed-prj-score").value,10)||60;
+        score=Math.max(1,Math.min(100,score));
+        return Object.assign(base,{
           effect:root.querySelector("#ed-prj-effect").value.trim(),
           continue:root.querySelector("#ed-prj-cont").value==='yes',
-          score};
+          score});
       }};
     },
     onSave:(res)=>{
@@ -6297,7 +6303,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261215-1410').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261215-1530').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6311,7 +6317,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261215-1410 (单机)';
+    var V = '20261215-1530 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
