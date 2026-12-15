@@ -382,6 +382,7 @@
   .prj-tag.on{background:#d7f3ef;color:#0d9488}
   .prj-tag.off{background:#f1f2f6;color:#8a90a3}
   .prj-tag.score{background:#eef2ff;color:#4f46e5;font-weight:700;font-variant-numeric:tabular-nums}
+  .prj-tag.prog{background:#e0f2fe;color:#0284c7;font-weight:700;font-variant-numeric:tabular-nums}
   .prj-head .acts{display:flex;gap:4px;flex:0 0 auto}
   .prj-body{padding:2px 12px 12px 33px;border-top:1px solid var(--line2);background:linear-gradient(180deg,#fafbfd,#fff)}
   .prj-row{margin-top:8px;font-size:12.5px;line-height:1.6;color:var(--ink2)}
@@ -5967,6 +5968,11 @@ const PRJ_OPEN={};   /* 折叠状态：默认收起 */
 /* 🔴 v20261215-1530：实施效果/是否继续/综合评分是「到期后复盘」字段——
    只有结束日期 ≤ 今天(projectDue=true)才显示与可填；未到期/无日期一律不出现。 */
 function projectDue(p){ return !!(p && p.end && dayStr() >= p.end); }
+function projectPct(p){                        /* 完成进度百分比：总数>0 时 = 已完成/总数，自动封顶100% */
+  const t=Number(p&&p.total)||0, d=Number(p&&p.done)||0;
+  if(t<=0) return 0;
+  return Math.max(0,Math.min(100,Math.round(d*100/t)));
+}
 function renderProject(){
   const el=document.getElementById("list-project"); if(!el) return;
   const arr=[...(state.projects||[])].sort((a,b)=>
@@ -5979,17 +5985,20 @@ function renderProject(){
   if(cnt) cnt.textContent=activeN;
   const chipN=document.getElementById("st-project");   /* 顶栏快捷格：与左侧计数同源 */
   if(chipN) chipN.textContent=activeN;
-  if(!arr.length){ el.innerHTML='<div class="prj-empty">还没有项目。点下方「＋ 添加项目」记录名称、内容与实施起止日期。实施效果、是否继续、综合评分（1–100）会在实施结束日期到了之后才出现。评分只是记录，不影响经验值与等级。</div>'; return; }
+  if(!arr.length){ el.innerHTML='<div class="prj-empty">还没有项目。点下方「＋ 添加项目」记录名称、内容与实施起止日期，并可设完成进度（总数/已完成，自动算百分比）。实施效果、是否继续、综合评分（1–100）会在实施结束日期到了之后才出现。评分只是记录，不影响经验值与等级。</div>'; return; }
   const fmtD=v=>v?String(v).slice(5).replace('-','/'):'—';
   el.innerHTML=arr.map(p=>{
     const open=PRJ_OPEN[p.id]===true;
     const due=projectDue(p);                  /* 未到期：复盘三项一律不显示 */
+    const pct=projectPct(p), total=Number(p.total)||0, dn=Math.max(0,Number(p.done)||0);
     const score=Math.max(0,Math.min(100,Number(p.score)||0));
     const on=p.continue!==false;
     const content=(p.content||'').trim(), effect=(p.effect||'').trim();
     const dates=(p.start||p.end)?`<div class="prj-dates"><span>实施阶段 <b>${fmtD(p.start)} → ${fmtD(p.end)}</b></span></div>`:'';
+    const progRow=total>0?`<div class="prj-row"><span class="prj-k">完成进度 ${dn} / ${total}（${pct}%）</span><span class="prj-scorebar"><i style="width:${pct}%"></i></span></div>`:'';
     const body=open?`<div class="prj-body">
       ${dates}
+      ${progRow}
       ${content?`<div class="prj-row"><span class="prj-k">内容</span><span class="prj-v">${esc(content)}</span></div>`:''}
       ${due?effect?`<div class="prj-row"><span class="prj-k">实施效果</span><span class="prj-v">${esc(effect)}</span></div>`:'':''}
       ${due?`<div class="prj-row"><span class="prj-k">综合评分 ${score} / 100</span><span class="prj-scorebar"><i style="width:${score}%"></i></span></div>`:''}
@@ -5998,7 +6007,7 @@ function renderProject(){
       <div class="prj-head" data-act="prjToggle" data-id="${p.id}">
         <span class="twisty">${open?'\u25BE':'\u25B8'}</span>
         <span class="prj-name">${esc(p.name||'未命名项目')}</span>
-        <span class="prj-badges">${due?`<span class="prj-tag ${on?'on':'off'}">${on?'继续':'停止'}</span><span class="prj-tag score">${score}分</span>`:`<span class="prj-tag">实施中</span>`}</span>
+        <span class="prj-badges">${total>0?`<span class="prj-tag prog">${pct}%</span>`:''}${due?`<span class="prj-tag ${on?'on':'off'}">${on?'继续':'停止'}</span><span class="prj-tag score">${score}分</span>`:`<span class="prj-tag">实施中</span>`}</span>
         <span class="acts"><button class="icon-btn" data-act="prjEdit" data-id="${p.id}">编辑</button><button class="icon-btn" data-act="prjDel" data-id="${p.id}">删除</button></span>
       </div>${body}
     </div>`;
@@ -6020,6 +6029,14 @@ function projectForm(p){
             <input type="date" id="ed-prj-end" value="${esc(p.end||'')}" style="flex:1">
           </div>
         </div>
+        <div class="edit-row"><label>完成进度（总数 / 当前完成数，自动百分比）</label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="number" id="ed-prj-total" min="0" step="1" value="${Math.max(0,Number(p.total)||0)}" placeholder="总数" style="flex:1">
+            <span style="color:var(--ink3);font-size:12px">/</span>
+            <input type="number" id="ed-prj-done" min="0" step="1" value="${Math.max(0,Number(p.done)||0)}" placeholder="已完成" style="flex:1">
+            <span class="range-val" id="ed-prj-pct" style="min-width:48px">${projectPct(p)}%</span>
+          </div>
+        </div>
         ${due?`<div class="edit-row"><label>实施效果</label><textarea id="ed-prj-effect" placeholder="做成了什么、有什么结果…">${esc(p.effect||'')}</textarea></div>
         <div class="edit-row"><label>是否继续</label>
           <select id="ed-prj-cont"><option value="yes" ${p.continue!==false?'selected':''}>继续</option><option value="no" ${p.continue===false?'selected':''}>停止</option></select>
@@ -6037,7 +6054,10 @@ function projectForm(p){
         const start=root.querySelector("#ed-prj-start").value||'';
         const end=root.querySelector("#ed-prj-end").value||'';
         if(start&&end&&end<start){ toast("结束日期不能早于开始日期","warn"); return false; }
-        const base={name, content:root.querySelector("#ed-prj-content").value.trim(), start, end};
+        let pt=Math.max(0,parseInt(root.querySelector("#ed-prj-total").value,10)||0);
+        let pd=Math.max(0,parseInt(root.querySelector("#ed-prj-done").value,10)||0);
+        if(pt>0 && pd>pt) pd=pt;   /* 完成数封顶总数 */
+        const base={name, content:root.querySelector("#ed-prj-content").value.trim(), start, end, total:pt, done:pd};
         if(!due) return base;   /* 未到期：不读不写复盘三项，保留原值 */
         let score=parseInt(root.querySelector("#ed-prj-score-num").value,10);
         if(!isFinite(score)) score=parseInt(root.querySelector("#ed-prj-score").value,10)||60;
@@ -6061,6 +6081,14 @@ function projectForm(p){
     const rg=ov.querySelector("#ed-prj-score"), nm=ov.querySelector("#ed-prj-score-num"), disp=ov.querySelector('[data-range-for="ed-prj-score"]');
     if(rg&&nm){ rg.addEventListener("input",()=>{ nm.value=rg.value; if(disp)disp.textContent=rg.value+'分'; });
                 nm.addEventListener("input",()=>{ let v=parseInt(nm.value,10); if(isFinite(v)){ rg.value=Math.max(1,Math.min(100,v)); if(disp)disp.textContent=rg.value+'分'; } }); }
+    // 完成进度：输入总数/完成数实时算百分比
+    const ti=ov.querySelector("#ed-prj-total"), di=ov.querySelector("#ed-prj-done"), pdisp=ov.querySelector("#ed-prj-pct");
+    if(ti&&di&&pdisp){
+      const upd=()=>{ const t=Math.max(0,parseInt(ti.value,10)||0); let d=Math.max(0,parseInt(di.value,10)||0);
+        if(t>0&&d>t){ d=t; di.value=d; }
+        pdisp.textContent=(t>0?Math.round(d*100/t):0)+'%'; };
+      ti.addEventListener("input",upd); di.addEventListener("input",upd); upd();
+    }
   }
 }
 (function wireProject(){
@@ -6303,7 +6331,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261215-1530').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261215-1600').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6317,7 +6345,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261215-1530 (单机)';
+    var V = '20261215-1600 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
