@@ -1571,7 +1571,8 @@
       <!-- 战略区 -->
       <button class="stat" data-mod="note-daily" data-page-node-id="Ez4F1DHpSXgSFnuIPHmXh8"><span class="stat-n" id="st-daily" data-page-node-id="4kHJeNvMd3mXlaNQ2POMLR">0</span><span class="stat-l" data-page-node-id="uDRyI7anU3GBXBxgCBvIGz">今日成长</span></button>
       <button class="stat" data-mod="skill" id="skill-chip" title="技能：点击查看/评价"><span class="stat-n" id="skill-chip-n">0</span><span class="stat-l">技能</span></button>
-      <button class="stat stat-new" data-mod="asset" data-page-node-id="asset-stat-1"><span class="stat-n" id="st-asset">0</span><span class="stat-l">数字资产</span></button>
+      <button class="stat stat-new" data-mod="project" id="st-project-chip" title="项目：点击查看/编辑"><span class="stat-n" id="st-project">0</span><span class="stat-l">项目</span></button>
+      <button class="stat stat-new" data-mod="asset" data-page-node-id="asset-stat-1" style="display:none"><span class="stat-n" id="st-asset">0</span><span class="stat-l">数字资产</span></button>
       <button class="stat" data-mod="vision" data-page-node-id="vision-stat-1" style="display:none"><span class="stat-n" id="st-vision" data-page-node-id="vision-stat-2">0</span><span class="stat-l" data-page-node-id="vision-stat-3">愿景</span></button>
       <button class="stat stat-new" data-mod="strategy" data-page-node-id="strategy-stat-1" style="display:none"><span class="stat-n" id="st-strategy">0</span><span class="stat-l">战略</span></button>
       <button class="stat" data-mod="idea" data-page-node-id="idea-stat-1"><span class="stat-n" id="st-idea">0</span><span class="stat-l">灵感</span></button>
@@ -5969,8 +5970,11 @@ function renderProject(){
     (a.continue===false?1:0)-(b.continue===false?1:0) ||
     (b.score||0)-(a.score||0) ||
     (b.createdAt||0)-(a.createdAt||0));
+  const activeN=arr.filter(p=>p.continue!==false).length;
   const cnt=document.getElementById("cnt-project");
-  if(cnt) cnt.textContent=arr.filter(p=>p.continue!==false).length;
+  if(cnt) cnt.textContent=activeN;
+  const chipN=document.getElementById("st-project");   /* 顶栏快捷格：与左侧计数同源 */
+  if(chipN) chipN.textContent=activeN;
   if(!arr.length){ el.innerHTML='<div class="prj-empty">还没有项目。点下方「＋ 添加项目」记录一个：名称、内容、实施起止日期、实施效果、是否继续、综合评分（1–100）。评分只是记录，不影响经验值与等级。</div>'; return; }
   const fmtD=v=>v?String(v).slice(5).replace('-','/'):'—';
   el.innerHTML=arr.map(p=>{
@@ -6293,7 +6297,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261215-1400').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261215-1410').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6307,7 +6311,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261215-1400 (单机)';
+    var V = '20261215-1410 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
