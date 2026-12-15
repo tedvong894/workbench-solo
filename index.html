@@ -541,7 +541,7 @@
   .r-state.on{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
   .r-state.wait{background:#fffbeb;color:#b45309;border:1px solid #fde68a}
   .r-state.end{background:#f1f5f9;color:#64748b;border:1px solid #e2e8f0}
-  /* 每日可选：可选怪物区内的单独分组（每天重复 / 不自动进当天 / 手动选入） */
+  /* 每日可选：可选怪物区内的单独分组（每天重复 / 不自动进当天 / 转每日后每天进当天） */
   .dailyopt-group{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
   .dailyopt-head{display:flex;align-items:baseline;gap:8px;padding:2px 4px 8px;flex-wrap:wrap}
   .dailyopt-title{font-size:13px;font-weight:700;color:var(--ink)}
@@ -1807,14 +1807,14 @@
         <div class="p-head" data-page-node-id="hcvfgiQH4dd8BfLyjmzuxD"><span class="pmod" data-page-node-id="Xh8L318o6YeAXYF8W3V5Js">2</span><h2 data-page-node-id="cvBqNqDerC1cAw32qmR8K9">可选怪物表</h2><span class="hint" data-page-node-id="z3p3Oyz5FSoP4JICLFacHY">宵小 / 恶霸 / 精锐</span><span class="collapse-ind" aria-hidden="true" data-page-node-id="YM45fDTnfTGaj5VO05WKCr"><svg viewBox="0 0 16 16" data-page-node-id="oAjICNvBwhpbHDWJeBWUvT"><path d="M3.5 6.2l4.5 4.5 4.5-4.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="HAKUICNgHS0fEEtKnPPPHU"/></svg></span></div>
         <div class="p-body" data-page-node-id="gTl8o10WIBRnNbrdGXMzRK"><div class="list" id="list-backlog" data-page-node-id="6UY4jVVakEA8iwWFYEfCsg"></div>
           <div id="dailyopt-group" class="dailyopt-group" style="display:none">
-            <div class="dailyopt-head"><span class="dailyopt-title">每日可选</span><span class="dailyopt-hint">每天重复 · 不自动进当天 · 手动选入</span></div>
+            <div class="dailyopt-head"><span class="dailyopt-title">每日可选</span><span class="dailyopt-hint">每天重复 · 不自动进当天 · 点「转每日」进当天</span></div>
             <div class="list" id="list-dailyopt"></div>
           </div>
         </div>
         <div class="p-foot" data-page-node-id="vaPbVOPOWpLvOFHgaDHM7E">
           <div class="add-row" data-page-node-id="ZlGgyN00eoQjsK6a9RQ6M9">
             <textarea id="in-back" placeholder="添加一个可选怪物…" rows="1"></textarea>
-            <select id="sel-back-kind" title="添加到：常规可选（一次性）/ 每日可选（每天重复，需手动选入当天）"><option value="normal">常规可选</option><option value="dailyopt">每日可选</option></select>
+            <select id="sel-back-kind" title="添加到：常规可选（一次性）/ 每日可选（每天重复，转每日后每天自动进当天）"><option value="normal">常规可选</option><option value="dailyopt">每日可选</option></select>
             <select id="sel-diff" data-page-node-id="fCm3GQAK2L0Tm80IYVs6NG"><option value="普通" data-page-node-id="y8kENuNAelRYCtisMMNTOj">宵小</option><option value="挑战" data-page-node-id="ODyyr7mLPZulEONgcIQYxI">恶霸</option><option value="困难" data-page-node-id="viL3lHo5PtnlU4hrcRC8ZG">精锐</option></select>
             <select id="sel-goal-back" class="goal-sel" title="关联（目标/习惯，可选）" data-page-node-id="eG5HOrMmbFqAzrE5PcseGO"></select>
             <button class="btn-primary" id="btn-add-back" data-page-node-id="Vn1eXhE3UNkvguBNCz33Sy">添加</button>
@@ -2219,18 +2219,6 @@ function pactItems(kind, id){
     }});
   } else if(kind==="dailyopt"){
     const r=(state.routines||[]).find(x=>x.id===id); if(!r) return items;
-    const picked=pickedToday(r);
-    items.push({label: picked?"取消选入":"加入今天", ok:true, run(){
-      const ds=dayStr();
-      if(r.pickedDates&&r.pickedDates[ds]){             // 旧的「已选入」存量：取消选入
-        delete r.pickedDates[ds]; r._mt=Date.now(); save(); renderDailyOpt(); renderToday();
-        toast("已取消选入","ok"); return;
-      }
-      /* v20261215 选入今日 → 自动转为每日怪物：以后每天自动进当天表，不再在每日可选分组重复出现 */
-      r.optional=false; delete r.pickedDates; r._mt=Date.now();
-      save(); renderDailyOpt(); renderBacklog(); renderRoutines(); renderToday();
-      toast("已选入今日并转为每日怪物：以后每天自动进当天表","ok");
-    }});
     items.push({label:"转为每日怪物", run(){
       r.optional=false; delete r.pickedDates; r._mt=Date.now();
       save(); renderDailyOpt(); renderBacklog(); renderRoutines(); renderToday();
@@ -2249,9 +2237,9 @@ function pactItems(kind, id){
     const r=(state.routines||[]).find(x=>x.id===id); if(!r) return items;
     items.push({label:"转为每日可选", run(){
       const rr=(state.routines||[]).find(x=>x.id===id); if(!rr) return;
-      rr.optional=true; rr.pickedDates={}; rr._mt=Date.now();
+      rr.optional=true; delete rr.pickedDates; rr._mt=Date.now();
       save(); renderRoutines(); renderDailyOpt(); renderBacklog(); renderToday();
-      toast("已转为每日可选：需手动选入","ok");
+      toast("已转为每日可选：需转每日才进当天","ok");
     }});
     items.push({label:"✓ 击败", ok:true, run(){ completeRoutine(id); }});
     items.push({label:"失败", run(){ skipRoutine(id); }});
@@ -2845,6 +2833,8 @@ function stripDecomp(st){
   st.backlog=(st.backlog||[]).filter(function(t){ return !(t&&t.decompSeq); });
   st.today=(st.today||[]).filter(function(t){ return !(t&&t.decompSeq); });
   (st.done||[]).forEach(function(d){ if(d&&d.decompSeq!==undefined) delete d.decompSeq; });
+  /* v20261215-1640 移除每日可选「加入今天」：清掉存量 routines 的 pickedDates 字段 */
+  (st.routines||[]).forEach(function(r){ if(r&&r.pickedDates!==undefined) delete r.pickedDates; });
   if(!Array.isArray(st.projects)) st.projects=[];
   return st;
 }
@@ -4350,8 +4340,8 @@ function todayCount(){
   const ds=dayStr();
   const routinesActive=(state.routines||[]).filter(r=>{
     if(!routineActive(r,ds)) return false;
-    /* 每日可选：只有今天手动选入的才算进「今日」（与 renderToday 一致），未选入的不计 */
-    if(r.optional && !(r.pickedDates&&r.pickedDates[ds])) return false;
+    /* 每日可选(r.optional)不进「今日」（与 renderToday 一致）；只有转每日怪物后才算 */
+    if(r.optional) return false;
     if(r.doneDates && (r.doneDates[ds]==="done"||r.doneDates[ds]==="skip")) return false; // 今天已击败/已跳过的每日怪物不计入「今日」（只统计待完成）
     return true;
   }).length;
@@ -4638,8 +4628,7 @@ function kdDel(id){
   if(state.keydaysPinned===id) state.keydaysPinned=null;
   save(); renderKeydays(); renderNavCounts();
 }
-/* ---------- 每日可选（可选怪物区内单独分组）：每天重复 / 不自动进当天 / 手动选入 ---------- */
-function pickedToday(r){ const ds=dayStr(); return !!(r.pickedDates&&r.pickedDates[ds]); }
+/* ---------- 每日可选（可选怪物区内单独分组）：每天重复 / 不自动进当天 / 转每日后每天进当天 ---------- */
 function renderDailyOpt(){
   const wrap=document.getElementById("dailyopt-group"), el=document.getElementById("list-dailyopt");
   if(!wrap||!el) return;
@@ -4650,18 +4639,17 @@ function renderDailyOpt(){
   const DIFF_RANK={"普通":0,"挑战":1,"困难":2};
   const sorted=[...arr].sort((a,b)=>(DIFF_RANK[b.diff]||0)-(DIFF_RANK[a.diff]||0) || (b.createdAt||0)-(a.createdAt||0));
   el.innerHTML=sorted.map(r=>{
-    const picked=pickedToday(r), st=(r.doneDates||{})[ds];
+    const st=(r.doneDates||{})[ds];
     const total=Object.values(r.doneDates||{}).filter(v=>v==="done").length;
     const streak=routineStreak(r);
     const range=(r.start||"?")+(r.end?` ~ ${r.end}`:" 起 · 长期");
     const statusTag = st==="done" ? '<span class="r-state on">今日已击败</span>'
-                    : st==="skip" ? '<span class="r-state end">今日已失败</span>'
-                    : picked       ? '<span class="r-state on">今日已选入</span>' : '';
+                    : st==="skip" ? '<span class="r-state end">今日已失败</span>' : '';
     return `<div class="item compact ${st==='done'?'done':(st==='skip'?'skip':'')}" data-id="${r.id}" data-sort-key="dailyopt">
       <div class="row1">
         ${badge(r.diff)}<div class="title">${esc(r.title)}</div>${linkItemSelHtml(r)}${IS_PHONE?'':'<span class="dailyopt-badge">每日</span>'}${IS_PHONE?'':statusTag}${IS_PHONE?'':`<span class="r-range">${range}</span>`}${IS_PHONE?'':(streak>0?`<span class="r-streak">连续 ${streak} 天</span>`:'')}${IS_PHONE?'':(total>0?`<span class="meta">累计 ${total} 次</span>`:'')}
         <div class="acts">
-          ${IS_PHONE?pactBtn(r.id,"dailyopt"):`<button class="icon-btn ok" data-act="doPick" data-id="${r.id}">${picked?'取消选入':'加入今天'}</button><button class="icon-btn" data-act="doToRoutine" data-id="${r.id}">转每日</button><button class="icon-btn" data-act="doEdit" data-id="${r.id}">编辑</button><button class="icon-btn" data-act="doDel" data-id="${r.id}">删除</button>`}
+          ${IS_PHONE?pactBtn(r.id,"dailyopt"):`<button class="icon-btn" data-act="doToRoutine" data-id="${r.id}">转每日</button><button class="icon-btn" data-act="doEdit" data-id="${r.id}">编辑</button><button class="icon-btn" data-act="doDel" data-id="${r.id}">删除</button>`}
         </div>
       </div>
     </div>`;
@@ -4674,17 +4662,7 @@ if(listDailyOptEl){
     const b=e.target.closest("button[data-act]"); if(!b) return;
     const id=b.dataset.id, r=(state.routines||[]).find(x=>x.id===id); if(!r) return;
     const act=b.dataset.act;
-    if(act==="doPick"){
-      const ds=dayStr();
-      if(r.pickedDates&&r.pickedDates[ds]){             // 旧的「已选入」存量：取消选入
-        delete r.pickedDates[ds]; r._mt=Date.now(); save(); renderDailyOpt(); renderToday();
-        toast("已取消选入","ok"); return;
-      }
-      /* v20261215 选入今日 → 自动转为每日怪物：以后每天自动进当天表，不再在每日可选分组重复出现 */
-      r.optional=false; delete r.pickedDates; r._mt=Date.now();
-      save(); renderDailyOpt(); renderBacklog(); renderRoutines(); renderToday();
-      toast("已选入今日并转为每日怪物：以后每天自动进当天表","ok");
-    } else if(act==="doToRoutine"){
+    if(act==="doToRoutine"){
       r.optional=false; delete r.pickedDates; r._mt=Date.now();   // 转为每日怪物：恢复自动进当天
       save(); renderDailyOpt(); renderBacklog(); renderRoutines(); renderToday();
       toast("已转为每日怪物：以后每天自动进当天表","ok");
@@ -4844,10 +4822,10 @@ function addBack(){
   const kind=kindEl?kindEl.value:"normal";
   const diff=document.getElementById("sel-diff").value, goalId=curGoal("sel-goal-back");
   if(kind==="dailyopt"){
-    /* 每日可选：写进 routines，每天重复、不自动进当天、需手动选入（字段与「转为每日可选」一致） */
+    /* 每日可选：写进 routines，每天重复、不自动进当天、转每日后每天进（字段与「转为每日可选」一致） */
     state.routines=state.routines||[];
-    state.routines.push({id:uid(),title:v,diff,start:dayStr(),end:"",doneDates:{},pickedDates:{},optional:true,createdAt:Date.now(),_mt:Date.now(),goalId});
-    toast("已添加到每日可选：需手动选入当天","ok");
+    state.routines.push({id:uid(),title:v,diff,start:dayStr(),end:"",doneDates:{},optional:true,createdAt:Date.now(),_mt:Date.now(),goalId});
+    toast("已添加到每日可选：转每日后每天自动进当天","ok");
   }else{
     state.backlog.push({id:uid(),title:v,diff,goalId,date:Date.now()});
   }
@@ -4918,10 +4896,10 @@ function renderToday(){
     return true;
   });
   const rStatus=r=>(r.doneDates||{})[ds];
-  /* 每日怪物自动进当天表；每日可选(r.optional)默认不进，只有今天手动选入(pickedDates[ds])才进 */
+  /* 每日怪物自动进当天表；每日可选(r.optional)不进（转每日怪物后才自动进） */
   const routineItems=(state.routines||[]).filter(r=>{
     if(!routineActive(r,ds)) return false;
-    if(r.optional && !(r.pickedDates&&r.pickedDates[ds])) return false;
+    if(r.optional) return false;
     return true;
   }).map(r=>{
     const st=rStatus(r);
@@ -5239,9 +5217,9 @@ document.getElementById("list-routine").addEventListener("click",e=>{
   const b=e.target.closest("button[data-act]"); if(!b) return;
   if(b.dataset.act==="rToOpt"){
     const r=(state.routines||[]).find(x=>x.id===b.dataset.id); if(!r) return;
-    r.optional=true; r.pickedDates={}; r._mt=Date.now();   // 转为每日可选：退出自动进当天，清掉今日选入
+    r.optional=true; delete r.pickedDates; r._mt=Date.now();   // 转为每日可选：退出自动进当天
     save(); renderRoutines(); renderDailyOpt(); renderBacklog(); renderToday();
-    toast("已转为每日可选：不再自动进当天，需手动选入","ok"); return;
+    toast("已转为每日可选：不再自动进当天，需转每日才进","ok"); return;
   }
   if(b.dataset.act==="rEdit"){
     const r=(state.routines||[]).find(x=>x.id===b.dataset.id); if(!r) return;
@@ -6352,7 +6330,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261215-1630').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261215-1640').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6366,7 +6344,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261215-1630 (单机)';
+    var V = '20261215-1640 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
