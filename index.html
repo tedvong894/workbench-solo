@@ -1,3 +1,4 @@
+<!-- v20261215 战略区改版：移除「目标分解」板块（导航/面板/目标编辑开关/存量分解数据全清，击败记录仅去标记保积分），新增「项目」板块（名称/内容/实施阶段起止日期/实施效果/是否继续/综合评分1-100，纯记录不计分）。 -->
 <!DOCTYPE html>
 <html lang="zh-CN" data-page-node-id="svzZYeojSBVlhCixfeQmTk">
 <head data-page-node-id="mkXkNmurFZYyvNhVvThmWr">
@@ -25,10 +26,7 @@
   
   
   
-  
   <!-- v=20261010-1520 修复「文字输入类模块 编辑/删除 要点2次、第一次自动失效」：根因=每次云端拉取（开机/每30s轮询/每次窗口获焦）都无条件 state=云端 并整页 renderAll()，重渲染若落在一次点击的 mousedown~mouseup 之间，按钮节点被重建→浏览器不派发 click→第一次操作被吞。修法：①用 canonStr（递归排序 key，兼容 Supabase jsonb 不保序）比对云端内容，与 _lastCloudJson 一致则直接跳过、不换 state 不重渲染（但保留 trashPurge/rolloverDay 轻量维护，跨天滚动行为不变）；pushState 成功后同步刷新 _lastCloudJson。②renderAll() 加「按住不放则推迟」守卫（pointerup/mouseup/touchend 松手后补渲染），从根上杜绝点击被重渲染吃掉。同步语义不变（云端权威 + 本地编辑即推送，v1421）。sw 缓存 wb-v33→wb-v34。-->
-  
-  
   
   
   
@@ -370,7 +368,30 @@
   .mod-tab[data-mod="idea"]     .t-ico{background:linear-gradient(135deg,#eab308,#facc15)}
   .mod-tab[data-mod="goal"]     .t-ico{background:linear-gradient(135deg,#34d399,#10b981)}
   .mod-tab[data-mod="habit"]    .t-ico{background:linear-gradient(135deg,#f472b6,#ec4899)}
-  .mod-tab[data-mod="decomp"]   .t-ico{background:linear-gradient(135deg,#f59e0b,#d97706)}
+  .mod-tab[data-mod="project"]  .t-ico{background:linear-gradient(135deg,#38bdf8,#0ea5e9)}
+  /* 项目板块：极简低对比卡片，点标题折叠展开 */
+  .prj-list{display:flex;flex-direction:column;gap:8px}
+  .prj-card{border:1px solid var(--line2);border-radius:12px;background:#fff;overflow:hidden}
+  .prj-card.stopped{opacity:.68}
+  .prj-head{display:flex;align-items:center;gap:8px;padding:9px 11px;cursor:pointer;min-width:0}
+  .prj-head:hover{background:linear-gradient(135deg,#fff,#f7fafd)}
+  .prj-head .twisty{width:14px;text-align:center;color:var(--ink3);font-size:11px;flex:0 0 auto;user-select:none}
+  .prj-head .prj-name{font-weight:600;font-size:14px;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .prj-head .prj-badges{display:flex;gap:5px;flex:0 0 auto;align-items:center}
+  .prj-tag{font-size:10.5px;border-radius:999px;padding:2px 8px;background:var(--line2);color:var(--ink3);white-space:nowrap}
+  .prj-tag.on{background:#d7f3ef;color:#0d9488}
+  .prj-tag.off{background:#f1f2f6;color:#8a90a3}
+  .prj-tag.score{background:#eef2ff;color:#4f46e5;font-weight:700;font-variant-numeric:tabular-nums}
+  .prj-head .acts{display:flex;gap:4px;flex:0 0 auto}
+  .prj-body{padding:2px 12px 12px 33px;border-top:1px solid var(--line2);background:linear-gradient(180deg,#fafbfd,#fff)}
+  .prj-row{margin-top:8px;font-size:12.5px;line-height:1.6;color:var(--ink2)}
+  .prj-row .prj-k{font-size:11px;color:var(--ink3);font-weight:600;display:block;margin-bottom:2px}
+  .prj-row .prj-v{white-space:pre-wrap;word-break:break-word}
+  .prj-dates{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink3)}
+  .prj-dates b{color:var(--ink2);font-weight:600}
+  .prj-scorebar{height:6px;border-radius:999px;background:var(--line2);overflow:hidden;margin-top:5px;max-width:320px}
+  .prj-scorebar i{display:block;height:100%;background:linear-gradient(90deg,#a5b4fc,#6366f1);border-radius:999px}
+  .prj-empty{padding:16px 4px;color:var(--ink3);font-size:12.5px;line-height:1.7}
   .daction{display:flex;align-items:center;gap:6px;padding:3px 0}
   .daction .dact-seq{width:20px;height:20px;border-radius:50%;background:var(--brand-soft);color:var(--brand);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
   .daction.front .dact-seq{background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff}
@@ -1555,7 +1576,6 @@
       <button class="stat stat-new" data-mod="strategy" data-page-node-id="strategy-stat-1" style="display:none"><span class="stat-n" id="st-strategy">0</span><span class="stat-l">战略</span></button>
       <button class="stat" data-mod="idea" data-page-node-id="idea-stat-1"><span class="stat-n" id="st-idea">0</span><span class="stat-l">灵感</span></button>
       <button class="stat" data-mod="goal" data-page-node-id="HSbr8JKm3FYDYIBVowOFiY" style="display:none"><span class="stat-n" id="st-goal" data-page-node-id="0JN9DzjEkzoojpeCLvRGfw">0</span><span class="stat-l" data-page-node-id="f9WRvudBuixUkBMGlcCnU2">目标</span></button>
-      <button class="stat stat-new" data-mod="decomp" data-page-node-id="decomp-stat-1" style="display:none"><span class="stat-n" id="st-decomp">0</span><span class="stat-l">目标分解</span></button>
       <button class="stat" data-mod="habit" data-page-node-id="habit-stat-1" style="display:none"><span class="stat-n" id="st-habit" data-page-node-id="habit-stat-2">0</span><span class="stat-l" data-page-node-id="habit-stat-3">习惯</span></button>
       <!-- 进阶区 -->
       <button class="stat" data-mod="backlog" data-page-node-id="4lzU4DlglJR7rHCxKaDvTR" style="display:none"><span class="stat-n" id="st-back" data-page-node-id="lEZ7oJwZSRigs0ChW3y0X7">0</span><span class="stat-l" data-page-node-id="lltvcAjcuDYcwh7nBBXx2g">可选</span></button>
@@ -1595,7 +1615,7 @@
           <button class="mod-tab" data-mod="strategy" data-sort-key="strat" data-page-node-id="bHtkipIEKdJ76Fbu1BNxnD"><span class="t-ico" data-page-node-id="4ZabzKwXe51DutCVy7XYGW">♟️</span><span class="t-name" data-page-node-id="2apeZ8RqYHzB4wNiwF2yNj">战略<span class="t-hint" data-page-node-id="ZyToE1uvHupSHgBWERTs5J">打法原则</span></span><span class="t-cnt" id="cnt-strategy" data-page-node-id="lZCpC87C6zFRVQs27pxQLT">0</span></button>
           <button class="mod-tab" data-mod="idea" data-sort-key="strat" data-page-node-id="XSavq2ub8JVSg2B5aJ3k0h"><span class="t-ico" data-page-node-id="vMPjLNIGAtqWuGRXNulTdJ">💡</span><span class="t-name" data-page-node-id="7jBhDHM2qy3ArAXbmafhmd">灵感<span class="t-hint" data-page-node-id="FbmfFjPkC62r60Lg1mLFHj">随手捕捉</span></span><span class="t-cnt" id="cnt-idea" data-page-node-id="az4AnzU4WerfHZugghEUe2">0</span></button>
           <button class="mod-tab" data-mod="goal" data-sort-key="strat" data-page-node-id="6cDiShDFJgyjci8Bc22en2"><span class="t-ico" data-page-node-id="t1lOSe6oIz2ZjHwdpeEfUs">⭐</span><span class="t-name" data-page-node-id="nRmTwGYFsNjdBeYACS3Q6o">目标<span class="t-hint" data-page-node-id="UQDi0hEjqc1erGHOaYI6pc">关联怪物</span></span><span class="t-cnt" id="cnt-goal" data-page-node-id="zdqRUGYKcPVjR8Eh7YKqvy">0</span></button>
-          <button class="mod-tab" data-mod="decomp" data-sort-key="strat" data-page-node-id="decomp-nav-1"><span class="t-ico" data-page-node-id="decomp-nav-2">🧩</span><span class="t-name" data-page-node-id="decomp-nav-3">目标分解<span class="t-hint" data-page-node-id="decomp-nav-4">动作逐个击破</span></span><span class="t-cnt" id="cnt-decomp" data-page-node-id="decomp-nav-5">0</span></button>
+          <button class="mod-tab" data-mod="project" data-sort-key="strat"><span class="t-ico">📁</span><span class="t-name">项目<span class="t-hint">阶段 · 效果 · 复盘</span></span><span class="t-cnt" id="cnt-project">0</span></button>
           <button class="mod-tab" data-mod="habit" data-sort-key="strat" data-page-node-id="habit-nav-1"><span class="t-ico" data-page-node-id="habit-nav-2">🌀</span><span class="t-name" data-page-node-id="habit-nav-3">习惯<span class="t-hint" data-page-node-id="habit-nav-4">日常重复</span></span><span class="t-cnt" id="cnt-habit" data-page-node-id="habit-nav-5">0</span></button>
         </div>
       </div>
@@ -1748,12 +1768,13 @@
           <div class="hint" style="font-size:11.5px; margin-top:6px" data-page-node-id="2xCYpJBvlMVR5Y7rO3NyVJ">建议同时推进 1~3 个目标。进度支持「自动(按关联怪物)」或「手动拉」，目标达成一次性 +200 点经验值。级别影响关联怪物的经验值（🔴关键 🟡常规 🟢备选）。</div>
         </div>
       </section>
-      <!-- 目标分解（可分解目标的动作逐个击破；最靠前动作自动成为可选怪物表里的怪物） -->
-      <section class="panel" id="p-decomp" data-page-node-id="p-decomp-1">
-        <div class="p-head" data-page-node-id="p-decomp-2"><span class="pmod" data-page-node-id="p-decomp-3">🧩</span><h2 data-page-node-id="p-decomp-4">目标分解</h2><span class="hint" data-page-node-id="p-decomp-5">最靠前动作自动成为怪物</span><span class="collapse-ind" aria-hidden="true" data-page-node-id="p-decomp-6"><svg viewBox="0 0 16 16" data-page-node-id="p-decomp-7"><path d="M3.5 6.2l4.5 4.5 4.5-4.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="p-decomp-8"/></svg></span></div>
-        <div class="p-body" data-page-node-id="p-decomp-9"><div class="list" id="list-decomp" data-page-node-id="p-decomp-10"></div></div>
-      </section>
       <!-- 习惯（从目标分拆：更偏日常重复的目标；不在顶部导航区显示） -->
+      <!-- 项目：名称/内容/实施阶段(起止日期)/实施效果/是否继续/综合评分(1-100 纯记录) -->
+      <section class="panel" id="p-project">
+        <div class="p-head"><span class="pmod">📁</span><h2>项目</h2><span class="hint">阶段 · 效果 · 复盘</span><span class="collapse-ind" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 6.2l4.5 4.5 4.5-4.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+        <div class="p-body"><div class="list prj-list" id="list-project"></div></div>
+        <div class="p-foot"><div class="add-row" style="justify-content:flex-end"><button class="btn-primary" id="btn-add-project">＋ 添加项目</button></div></div>
+      </section>
       <section class="panel" id="p-habit" data-page-node-id="p-habit-1">
         <div class="p-head" data-page-node-id="p-habit-2"><span class="pmod" data-page-node-id="p-habit-3">🌀</span><h2 data-page-node-id="p-habit-4">习惯</h2><span class="hint" data-page-node-id="p-habit-5">已经养成的日常重复 · 可关联怪物</span><span class="collapse-ind" aria-hidden="true" data-page-node-id="p-habit-6"><svg viewBox="0 0 16 16" data-page-node-id="p-habit-7"><path d="M3.5 6.2l4.5 4.5 4.5-4.5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round" data-page-node-id="p-habit-8"/></svg></span></div>
         <div class="p-body" data-page-node-id="p-habit-9"><div class="list" id="list-habit" data-page-node-id="p-habit-10"></div></div>
@@ -2237,7 +2258,7 @@ function pactItems(kind, id){
     const t=state.backlog.find(x=>x.id===id); if(!t) return items;
     items.push({label:"加入今天", ok:true, run(){
       state.backlog=state.backlog.filter(x=>x.id!==id);
-      state.today.push({id:t.id,title:t.title,diff:t.diff,fromBack:true,goalId:t.goalId,decompSeq:t.decompSeq,date:t.date||Date.now()});
+      state.today.push({id:t.id,title:t.title,diff:t.diff,fromBack:true,goalId:t.goalId,date:t.date||Date.now()});
       taskUnDel(t.id);
       if(!state.activeId) setActive(t.id);
       renderToday(); setActiveMod("today");
@@ -2247,7 +2268,6 @@ function pactItems(kind, id){
       editTaskFields(t, ()=>{ renderBacklog(); renderGoals(); renderHabits(); });
     }});
     items.push({label:"删除", del:true, run(){
-      if(t.decompSeq){ toast("该怪物由「目标分解」自动管理，请在目标分解区删除对应动作","warn"); return; }
       state.backlog=state.backlog.filter(x=>x.id!==id);
       taskDel(id); save(); renderBacklog();
     }});
@@ -2516,7 +2536,7 @@ function mergeAdditions(local, cloud, localDirty){
     (arr||[]).forEach(t=>{ if(!t||t.id==null) return; const p=tm.get(t.id); if(!p||(t.delAt||0)>(p.delAt||0)) tm.set(t.id,t); });
   });
   C.trash=[...tm.values()];
-  /* 任务删除墓碑（taskDel）：只作用于 today/backlog，绝不作用于 done。
+  /* 任务删除墓碑（taskDel）：作用于 today/backlog/routines/projects，绝不作用于 done。
      原因：击败后 today 与 done 共用同一 id，若把任务墓碑套到 done 会误删已击败记录和积分。
      备忘录/每日成长的墓碑仍在 state.trash，走上面的全局 tomb。 */
   const ttomb=new Map();
@@ -2548,11 +2568,11 @@ function mergeAdditions(local, cloud, localDirty){
       C.doneArchive=out;
     }
   }
-  ["backlog","today","done","routines","goals","keydays","assets","skills"].forEach(k=>{
-    /* taskDel 墓碑作用于 today/backlog/routines（任务本体三处）。
+  ["backlog","today","done","routines","goals","keydays","assets","skills","projects"].forEach(k=>{
+    /* taskDel 墓碑作用于 today/backlog/routines/projects（本体删除）；done 仍只用全局 tomb。
        routines 的击败记录是 state.done 里另建的 uid() 新 id（routineId 指向 routine，非同 id），
-       所以给 routines 套墓碑不会误伤已击败积分；done 仍只用全局 tomb。 */
-    const useTomb = (k==="today"||k==="backlog"||k==="routines") ? ttomb : tomb;
+       所以给 routines 套墓碑不会误伤已击败积分。 */
+    const useTomb = (k==="today"||k==="backlog"||k==="routines"||k==="projects") ? ttomb : tomb;
     C[k]=_mergeList(L[k], C[k], useTomb);
   });
   ["notes","strat"].forEach(group=>{
@@ -2624,7 +2644,7 @@ async function pullState(){
     if(_dirty && _pulled){
       if(data&&data.data&&data.data.backlog){
         const merged=mergeAdditions(state, data.data, true);
-        state=merged; state.done=state.done||[]; state.notes=state.notes||{};
+        state=merged; stripDecomp(state); state.done=state.done||[]; state.notes=state.notes||{};
         compactDoneArchive(state);   /* 已击败超3天明细压缩进存档 */
         _lastCloudJson=canonStr(data.data); persist();
         pushState(true); setSync("已同步"); _endBoot();
@@ -2652,7 +2672,7 @@ async function pullState(){
       const merged=mergeAdditions(state, data.data, false);
       const pushMerged=(canonStr(merged)!==_cloudStr);   // 合并结果与云端不同 → 需回推（本地有更新的条目）
       const adopted=merged;
-      state=adopted;
+      state=adopted; stripDecomp(state);
       state.done=state.done||[]; state.exec=state.exec||{};
       state.notes=state.notes||{};
       state.trash=state.trash||[];
@@ -2806,6 +2826,19 @@ const _fileImp = document.getElementById("file-import"); if(_fileImp) _fileImp.a
 document.addEventListener("click", e=>{ const box=document.getElementById("kd-dropdown"); const chip=document.getElementById("keydays-chip"); if(box && box.classList.contains("open") && chip && !chip.contains(e.target) && !box.contains(e.target)){ box.classList.remove("open"); } });
 const _kdChip=document.getElementById("keydays-chip"); if(_kdChip) _kdChip.addEventListener("click", e=>{ e.stopPropagation(); toggleKdDropdown(); });
 
+/* v20261215 目标分解移除后的存量数据清理（load 与每次拉取合并后都调用，云端旧数据也会被洗净）：
+   - goals 去 decompose/decompActions 标记
+   - backlog/today 里分解怪物整条删除
+   - done 击败记录只清 decompSeq 标记、本体与积分保留 */
+function stripDecomp(st){
+  st=st||{};
+  (st.goals||[]).forEach(function(g){ delete g.decompose; delete g.decompActions; });
+  st.backlog=(st.backlog||[]).filter(function(t){ return !(t&&t.decompSeq); });
+  st.today=(st.today||[]).filter(function(t){ return !(t&&t.decompSeq); });
+  (st.done||[]).forEach(function(d){ if(d&&d.decompSeq!==undefined) delete d.decompSeq; });
+  if(!Array.isArray(st.projects)) st.projects=[];
+  return st;
+}
 /* ---- 单机版持久化加固（2026-11-03）：localStorage 主存 + IndexedDB 镜像 + 自动快照/恢复 ---- */
 function soloIDBOpen(){
   if(typeof indexedDB==='undefined') return null;
@@ -2862,6 +2895,7 @@ function load(){
       s.notes=s.notes||{};
       s.trash=s.trash||[];
       s.routines=s.routines||[];
+      stripDecomp(s);   /* v20261215 移除目标分解：清洗存量数据 */
       s.goals=s.goals||[];
       s.strat=s.strat||{vision:[],strategy:[],idea:[]};
       s.assets=s.assets||[];
@@ -2883,7 +2917,7 @@ function load(){
   }catch(e){}
   // 本地为空：异步尝试从 IndexedDB 镜像恢复（防 localStorage 被清/被隔离导致“重开即空”）
   soloTryRecoverFromIDB();
-  return { backlog:[], today:[], done:[], activeId:null, exec:{}, notes:{}, trash:[], trashKeep:30, routines:[], goals:[], habits:[], strat:{vision:[],strategy:[],idea:[]}, assets:[], keydays:[], keydaysPinned:null, monsterCombo:{} };
+  return { backlog:[], today:[], done:[], activeId:null, exec:{}, notes:{}, trash:[], trashKeep:30, routines:[], goals:[], habits:[], projects:[], strat:{vision:[],strategy:[],idea:[]}, assets:[], keydays:[], keydaysPinned:null, monsterCombo:{} };
 }
 function persist(){
   const json = JSON.stringify(state);
@@ -4113,7 +4147,7 @@ function addGoal(){
   if(!v){ toast("请输入目标内容","warn"); return; }
   const act=(state.goals||[]).filter(g=>!g.doneAt).length;
   if(act>=3 && !confirm(`已有 ${act} 个进行中的目标。一人公司目标贵精不贵多，确定还要再加吗？`)) return;
-  state.goals.push({id:uid(),name:v,imp:document.getElementById("sel-goal-imp").value||"1",deadline:document.getElementById("in-goal-dead").value||"",createdAt:Date.now(),doneAt:null,progressMode:document.getElementById("sel-goal-mode").value||"auto",manualPct:0,decompose:false,decompActions:[],seq:(state.goals.reduce((m,g)=>Math.max(m,(g.seq||0)),0))+1});
+  state.goals.push({id:uid(),name:v,imp:document.getElementById("sel-goal-imp").value||"1",deadline:document.getElementById("in-goal-dead").value||"",createdAt:Date.now(),doneAt:null,progressMode:document.getElementById("sel-goal-mode").value||"auto",manualPct:0,seq:(state.goals.reduce((m,g)=>Math.max(m,(g.seq||0)),0))+1});
   inp.value="";
   document.getElementById("sel-goal-mode").value="auto";
   save(); renderGoals(); refreshStats();
@@ -4147,12 +4181,6 @@ function goalAction(act, id){
               <option value="manual" ${mode==='manual'?'selected':''}>手动拖动</option>
             </select>
           </div>
-          <div class="edit-row"><label>是否分解</label>
-            <select id="ed-g-decomp">
-              <option value="no" ${g.decompose?'':'selected'}>否（普通目标）</option>
-              <option value="yes" ${g.decompose?'selected':''}>是（拆成动作逐个击破）</option>
-            </select>
-          </div>
           <div class="edit-row inline" id="ed-g-manual-row" style="${mode==='manual'?'':'display:none'}">
             <label>手动进度</label>
             <input type="range" id="ed-g-pct" min="0" max="100" value="${Math.round(g.manualPct||0)}">
@@ -4168,32 +4196,23 @@ function goalAction(act, id){
           let manualPct=parseInt(root.querySelector("#ed-g-pct").value,10)||0;
           if(manualPct<0)manualPct=0; if(manualPct>100)manualPct=100;
           let seq=parseInt(root.querySelector("#ed-g-seq").value,10); if(!seq||seq<1) seq=1;
-          const decompose = root.querySelector("#ed-g-decomp").value==='yes';
-          return {name, deadline, imp, progressMode, manualPct, seq, decompose};
+          return {name, deadline, imp, progressMode, manualPct, seq};
         }};
       },
       onSave:(res)=>{
-        const wasDecomp = !!g.decompose;
         Object.assign(g, res);
-        if(res.decompose) g.progressMode="auto";   // 分解目标强制自动进度
-        else if(wasDecomp){   // 取消分解：把该目标下分解怪物转为普通怪物（去掉 decompSeq 标记）
-          [...state.backlog,...state.today].forEach(t=>{ if(t.decompSeq && t.goalId===g.id) delete t.decompSeq; });
-        }
-        if(!g.decompActions) g.decompActions=[];
         moveGoalSeq(g.id, res.seq);  // 编辑序号=挪位，其他目标自动顺延
-        save(); renderGoals(); renderDecomp(); syncDecompBacklog(); renderBacklog(); renderToday(); toast("已修改目标","ok");
+        save(); renderGoals(); renderBacklog(); renderToday(); toast("已修改目标","ok");
       }
     });
     return;
   }
   if(act==="gDel"){
     if(!confirm(`删除目标「${g.name}」？\n挂在其下的未击败怪物不会被删除，只解除关联；已击败怪物的经验值不受影响。`)) return;
-    state.backlog=state.backlog.filter(t=> !(t.decompSeq && t.goalId===g.id));
-    state.today=state.today.filter(t=> !(t.decompSeq && t.goalId===g.id));
     [...state.backlog,...state.today].forEach(t=>{ if(t.goalId===g.id) delete t.goalId; });
     state.goals=state.goals.filter(x=>x.id!==g.id);
     normalizeActiveSeq();  // 删除后剩余目标自动补位成连续 1..k
-    save(); renderGoals(); renderDecomp(); syncDecompBacklog(); renderBacklog(); renderToday(); refreshStats(); return;
+    save(); renderGoals(); renderBacklog(); renderToday(); refreshStats(); return;
   }
   if(act==="gDone"){
     const st=goalStats(g.id);
@@ -4205,7 +4224,7 @@ function goalAction(act, id){
     if(g.type===SPECIAL && !state.done.some(d=>d.promo && d.goalId===g.id)){
       state.done.unshift({id:g.id+"_promo", title:g.name, diff:SPECIAL, promo:true, goalId:g.id, doneAt:g.doneAt});
     }
-    save(); renderGoals(); renderDecomp(); refreshStats();
+    save(); renderGoals(); refreshStats();
     toast(`🏆 目标达成 +${GOAL_BONUS} 分！`,"ok");
     celebrateGoal();
     return;
@@ -4215,7 +4234,7 @@ function goalAction(act, id){
     g.doneAt=null;
     normalizeActiveSeq();  // 撤销达成后可见列表补位
     if(g.type===SPECIAL) state.done=state.done.filter(d=>!(d.promo && d.goalId===g.id));
-    save(); renderGoals(); renderDecomp(); refreshStats();
+    save(); renderGoals(); refreshStats();
     toast("已撤销达成","ok");
   }
 }
@@ -4223,43 +4242,6 @@ function goalAction(act, id){
 document.getElementById("list-goal").addEventListener("click",e=>{
   const b=e.target.closest("button[data-act]"); if(!b) return;
   goalAction(b.dataset.act, b.dataset.id);
-});
-/* 目标分解面板：折叠树交互（目标=目录，动作=子目录）+ 复用目标操作 gEdit/gDel/gDone/gUndo */
-document.getElementById("list-decomp").addEventListener("click",e=>{
-  const addBtn=e.target.closest('button[data-act="dAddAct"]');
-  if(addBtn){ const g=goalById(addBtn.dataset.id); if(g) addDecompAction(g); return; }
-  const revBtn=e.target.closest('button[data-act="dRevert"]');       /* v=20261010-1650 单个动作回退 */
-  if(revBtn){ const g=goalById(revBtn.dataset.gid); if(g) revertDecompAction(g, parseInt(revBtn.dataset.seq,10)); return; }
-  const delBtn=e.target.closest("button.dact-del");
-  if(delBtn){ const g=goalById(delBtn.dataset.gid); if(g) delDecompAction(g, parseInt(delBtn.dataset.seq,10)); return; }
-  const b=e.target.closest("button[data-act]");
-  if(b){ const a=b.dataset.act; if(a==="gEdit"||a==="gDel"||a==="gDone"||a==="gUndo"){ goalAction(a, b.dataset.id); return; } }
-  const head=e.target.closest('[data-act="dgToggle"]');
-  if(head){
-    const id=head.dataset.id;
-    const open = decompOpen[id] !== false;
-    decompOpen[id] = !open;
-    const body=head.parentElement && head.parentElement.querySelector(".decomp-goal-body");
-    const tw=head.querySelector(".twisty");
-    if(body) body.style.display = open ? "none" : "block";
-    if(tw) tw.textContent = open ? "▸" : "▾";
-  }
-});
-document.getElementById("list-decomp").addEventListener("input",e=>{
-  const inp=e.target.closest(".dact-text"); if(!inp) return;
-  const g=goalById(inp.dataset.gid); if(!g||!g.decompActions) return;
-  const a=g.decompActions.find(x=>x.seq===parseInt(inp.dataset.seq,10)); if(!a) return;
-  a.text=inp.value;
-  const front=(g.decompActions.filter(x=>!x.doneAt).sort((x,y)=>x.seq-y.seq))[0];
-  if(front && front.seq===a.seq){
-    const m=state.backlog.find(t=>t.decompSeq && t.goalId===g.id && !t.done) || state.today.find(t=>t.decompSeq && t.goalId===g.id && !t.done);
-    if(m) m.title=a.text;
-  }
-  save();
-});
-document.getElementById("list-decomp").addEventListener("keydown",e=>{
-  const inp=e.target.closest(".dact-text"); if(!inp) return;
-  if(e.key==="Enter"){ e.preventDefault(); const g=goalById(inp.dataset.gid); if(g) addDecompAction(g); }
 });
 /* 手动进度滑块：拖动实时更新进度条与百分比，不重渲染（避免滑块失焦） */
 function setRangeFill(r){ r.style.setProperty('--range-fill', (parseInt(r.value,10)||0)+'%'); }
@@ -4274,138 +4256,6 @@ document.getElementById("list-goal").addEventListener("input",e=>{
   save();
 });
 
-/* ---------- 目标分解：分解怪物管理 + 面板渲染 + 动作增删 ---------- */
-function syncDecompBacklog(){
-  if(!state.goals) return;
-  /* 目标分解：永远只保留「最靠前未完成动作」对应的一个激活怪物（在可选怪物区或当日表）。
-     击败后下一动作回到可选怪物区，由用户手动入当日；恢复(撤销击败)则把该动作重新变为最靠前未完成，
-     旧的下一动作怪物作为残留被清理——不靠就地改名，避免「击败后下一动作误卡当日表」与「恢复无法逆操作」。 */
-  (state.goals||[]).forEach(g=>{
-    const isDec = g.decompose && !g.doneAt;
-    if(!isDec){   // 取消分解 / 目标已达成：清掉未完成的残留分解怪物（已击败仍划线的保留，由 rollover 处理）
-      state.backlog=state.backlog.filter(t=> !(t.decompSeq && t.goalId===g.id && !t.done));
-      state.today=state.today.filter(t=> !(t.decompSeq && t.goalId===g.id && !t.done));
-      return;
-    }
-    const acts=(g.decompActions||[]).slice().sort((a,b)=>a.seq-b.seq);
-    const f=acts.find(a=>!a.doneAt);                 // 最靠前未完成动作
-    if(!f){   // 所有动作已完成：清掉未完成的残留分解怪物
-      state.backlog=state.backlog.filter(t=> !(t.decompSeq && t.goalId===g.id && !t.done));
-      state.today=state.today.filter(t=> !(t.decompSeq && t.goalId===g.id && !t.done));
-      return;
-    }
-    // 该目标所有「未完成」的分解怪物（可选区 + 当日表非 done）：只保留指向最靠前未完成动作的那一个，其余删除，杜绝重复/残留
-    const monsters=[...state.backlog, ...state.today].filter(t=>t.decompSeq && t.goalId===g.id && !t.done);
-    let keep=monsters.find(t=>t.decompSeq===f.seq);
-    if(!keep){
-      keep={id:uid(), title:f.text||("动作"+f.seq), diff:"普通", goalId:g.id, decompSeq:f.seq, date:Date.now()};
-      state.backlog.push(keep);
-    } else if(keep.title!==(f.text||("动作"+f.seq))){
-      keep.title=f.text||("动作"+f.seq);
-    }
-    const stale=monsters.filter(t=>t!==keep);
-    if(stale.length){
-      const ids=new Set(stale.map(t=>t.id));
-      state.backlog=state.backlog.filter(t=>!ids.has(t.id));
-      state.today=state.today.filter(t=>!ids.has(t.id));
-    }
-  });
-}
-const decompOpen = {};   /* 目标分解：各目标展开/折叠状态（默认展开） */
-function renderDecomp(){
-  const el=document.getElementById("list-decomp"); if(!el) return;
-  const all=(state.goals||[]).filter(g=>g.decompose);
-  const cnt=document.getElementById("cnt-decomp"); if(cnt) cnt.textContent=all.length;
-  if(!all.length){
-    el.innerHTML=`<div class="empty">还没有可分解的目标。在「目标」里点「编辑」，把「是否分解」设为「是」，它就会以「目录」形式出现在本区：点目标展开，逐条添加动作，最靠前的动作自动成为怪物。</div>`;
-    return;
-  }
-  el.innerHTML=all.map(g=>{
-    const acts=(g.decompActions||[]).slice().sort((a,b)=>a.seq-b.seq);
-    const doneCnt=acts.filter(a=>a.doneAt).length;
-    const total=acts.length;
-    const pct= total? Math.round(doneCnt*100/total):0;
-    const front=acts.find(a=>!a.doneAt);
-    const imp=goalImp(g);
-    const tb=`<span class="gd ${imp.dot}" title="${imp.k}"></span>`;
-    const stateTag=g.doneAt?'<span class="gstate done">🏆</span>':'';
-    const dead=g.deadline?`<span class="gmeta g-dead">截止 ${g.deadline.slice(5).replace("-","/")}</span>`:'';
-    const open = decompOpen[g.id] !== false;
-    const twisty = open ? '\u25BE' : '\u25B8';
-    const actsHtml = acts.map(a=>{
-      const isFront = front && a.seq===front.seq && !a.doneAt;
-      return `<div class="daction ${a.doneAt?'done':''} ${isFront?'front':''}" data-seq="${a.seq}">
-        <span class="dact-seq">${a.seq}</span>
-        <input class="dact-text" data-gid="${g.id}" data-seq="${a.seq}" value="${esc(a.text||'')}" placeholder="动作内容…" ${a.doneAt?'disabled':''}>
-        ${a.doneAt?`<span class="dtag">✓ 已完成</span><button class="dact-undo" data-act="dRevert" data-gid="${g.id}" data-seq="${a.seq}" title="回退到未完成（撤销这次击败与得分）">↩ 回退</button>`:`<button class="dact-del icon-btn" data-gid="${g.id}" data-seq="${a.seq}">×</button>`}
-      </div>`;
-    }).join("");
-    const frontHint = g.doneAt ? '' : (front ? `<span class="gmeta front-hint">▶ 当前怪物：${esc(front.text||('动作'+front.seq))}（已在可选怪物表）</span>` : `<span class="gmeta">所有动作已完成 🎉</span>`);
-    const actsBtns = g.doneAt ? '' : `<button class="icon-btn" data-act="dAddAct" data-id="${g.id}">＋ 添加动作</button>`;
-    return `<div class="decomp-goal ${g.doneAt?'done':''}" data-id="${g.id}">
-      <div class="decomp-goal-head" data-act="dgToggle" data-id="${g.id}">
-        <span class="twisty">${twisty}</span>${tb}
-        <span class="dg-name">${esc(g.name)}</span>${stateTag}${dead}
-        <span class="dg-badge">${doneCnt}/${total}</span><span class="dg-pct">${pct}%</span>
-        <div class="acts">
-          ${g.doneAt?'<button class="icon-btn" data-act="gUndo" data-id="'+g.id+'">↩</button>':'<button class="icon-btn ok" data-act="gDone" data-id="'+g.id+'">🏆</button>'}
-          <button class="icon-btn" data-act="gEdit" data-id="${g.id}">编辑</button>
-          <button class="icon-btn" data-act="gDel" data-id="${g.id}">删除</button>
-        </div>
-      </div>
-      <div class="decomp-goal-body" style="display:${open?'block':'none'}">
-        <div class="dg-hint">${frontHint}</div>
-        <div class="daction-list">${actsHtml||'<span class="gmeta">还没有动作，点下方「＋ 添加动作」</span>'}</div>
-        <div class="dg-add">${actsBtns}</div>
-      </div>
-    </div>`;
-  }).join("");
-}
-
-function addDecompAction(g){
-  if(!g.decompActions) g.decompActions=[];
-  const maxSeq=g.decompActions.reduce((m,a)=>Math.max(m,a.seq||0),0);
-  g.decompActions.push({seq:maxSeq+1, text:"", doneAt:null});
-  decompOpen[g.id]=true;   // 新增动作后确保该目标处于展开状态
-  save(); renderDecomp(); syncDecompBacklog(); renderBacklog();
-  const el=document.getElementById("list-decomp");
-  const inp=el && el.querySelector('.decomp-goal[data-id="'+g.id+'"] .daction:last-of-type .dact-text');
-  if(inp) inp.focus();
-}
-function delDecompAction(g, seq){
-  if(!g.decompActions) return;
-  g.decompActions=g.decompActions.filter(a=>a.seq!==seq);
-  save(); renderDecomp(); syncDecompBacklog(); renderBacklog();
-}
-/* v=20261010-1650 目标分解：单个动作「回退到未完成」——撤销这次击败的记录与得分，
-   动作复位后若成为最靠前未完成动作，由 syncDecompBacklog 重新生成对应怪物进入可选怪物区。 */
-function revertDecompAction(g, seq){
-  const a=(g.decompActions||[]).find(x=>x.seq===seq); if(!a) return;
-  if(!a.doneAt){ toast("该动作尚未完成，无需回退","warn"); return; }
-  const nm=(a.text||"").slice(0,20)||("动作 "+seq);
-  if(!confirm("回退「"+nm+"」到未完成？\n将同时撤销这次击败的记录与得分。")) return;
-  let refund=0;
-  const inToday=(state.today||[]).find(t=>t.decompSeq===seq && t.goalId===g.id && t.done);
-  if(inToday){
-    /* 怪物还在当日表（今天击败、尚未跨天清理）：去标记，让它重新变成进行中 */
-    inToday.done=false; inToday.doneDate=null; inToday._mt=Date.now();
-    delete inToday.deferDate; delete inToday.cycleDefer;
-    const d=state.done.find(x=>x.id===inToday.id);
-    if(d){ refund=d.pts||0; state.done=state.done.filter(x=>x.id!==inToday.id); }
-  } else {
-    /* 已跨天滚入历史：先按 decompSeq 精确找回（新数据），再按 目标+标题 兜底（老数据没存 decompSeq） */
-    let idx=state.done.findIndex(d=>d.goalId===g.id && d.decompSeq===seq);
-    if(idx<0){
-      const title=a.text||("动作"+seq);
-      idx=state.done.findIndex(d=>d.goalId===g.id && d.decompSeq===undefined && (d.title||"")===title);
-    }
-    if(idx>=0){ refund=state.done[idx].pts||0; state.done.splice(idx,1); }
-  }
-  a.doneAt=null;                       /* 动作回到未完成 */
-  decompOpen[g.id]=true;
-  save(); renderDecomp(); syncDecompBacklog(); renderBacklog(); renderToday(); renderDone(); renderGoals(); refreshStats();
-  toast(refund?("已回退到未完成，扣回 "+refund+" 分"):"已回退到未完成","ok");
-}
 /* ---------- 习惯（从目标分拆；关联怪物计分逻辑与目标完全一致） ---------- */
 function renderHabits(){
   const el=document.getElementById("list-habit"); if(!el) return;
@@ -4591,8 +4441,6 @@ function refreshStats(){
   if(assetEl) assetEl.textContent=(state.assets||[]).length;
   const stratEl=document.getElementById("st-strategy");
   if(stratEl) stratEl.textContent=getStrat("strategy").length;
-  const decompEl=document.getElementById("st-decomp");
-  if(decompEl) decompEl.textContent=(state.goals||[]).filter(g=>g.decompose).length;
   const bizEl=document.getElementById("st-biz");
   if(bizEl) bizEl.textContent=getNotes("biz").length;
   const execEl2=document.getElementById("st-exec");
@@ -4605,7 +4453,7 @@ function refreshStats(){
   if(pill) pill.innerHTML = `<div class="hero-ico">${lv.icon}</div><div class="hero-info"><div class="hero-label">当前等级</div><div class="hero-value lv-text">Lv.${lv.n} ${lv.title}</div></div>`;
   renderNavCounts();
   renderTrend();
-  renderGoals(); renderHabits(); renderDecomp(); syncDecompBacklog();
+  renderGoals(); renderHabits();
   const lvNow = effLevel().n;
   if(_booting){ _lastLv = lvNow; }               // 启动/拉数据期间：只记录等级、绝不庆祝（解决重登重放升级特效）
   else if(lvNow > _lastLv) celebrateLevelUp(lvNow);
@@ -4844,7 +4692,6 @@ if(listDailyOptEl){
 }
 /* ---------- 模块1 可选怪物 ---------- */
 function renderBacklog(){
-  syncDecompBacklog();   // 分解目标：永远只保留最靠前未完成动作对应的怪物
   renderDailyOpt();      // 每日可选分组（每天重复 / 不自动进当天）
   const el = document.getElementById("list-backlog");
   if(!state.backlog.length){ el.innerHTML = `<div class="empty">还没有可选怪物，下面添加一条吧</div>`; refreshStats(); return; }
@@ -4955,7 +4802,7 @@ function editTaskFields(t, rerender){
 document.getElementById("list-backlog").addEventListener("click",e=>{
   const b=e.target.closest("button[data-act]"); if(!b) return;
   const id=b.dataset.id;
-  if(b.dataset.act==="delBack"){ const tt=state.backlog.find(x=>x.id===id); if(tt&&tt.decompSeq){ toast("该怪物由「目标分解」自动管理，请在目标分解区删除对应动作","warn"); return; } state.backlog=state.backlog.filter(t=>t.id!==id); taskDel(id); }
+  if(b.dataset.act==="delBack"){ state.backlog=state.backlog.filter(t=>t.id!==id); taskDel(id); }
   if(b.dataset.act==="editBack"){
     const t=state.backlog.find(x=>x.id===id); if(!t) return;
     editTaskFields(t, ()=>{ renderBacklog(); renderGoals(); renderHabits(); }); return;
@@ -4963,7 +4810,7 @@ document.getElementById("list-backlog").addEventListener("click",e=>{
   if(b.dataset.act==="toToday"){
     const t=state.backlog.find(x=>x.id===id); if(!t) return;
     state.backlog=state.backlog.filter(x=>x.id!==id);
-    state.today.push({id:t.id,title:t.title,diff:t.diff,fromBack:true,goalId:t.goalId,decompSeq:t.decompSeq,date:t.date||Date.now()});
+    state.today.push({id:t.id,title:t.title,diff:t.diff,fromBack:true,goalId:t.goalId,date:t.date||Date.now()});
     taskUnDel(t.id);
     if(!state.activeId) setActive(t.id);
     renderToday();
@@ -5404,14 +5251,6 @@ function completeTask(id){
     state.done=state.done.filter(d=>d.id!==id);
     t.done=false; t.doneDate=null; t._mt=Date.now();
     delete t.deferDate; delete t.cycleDefer;
-    if(t.decompSeq && t.goalId){ const dg=goalById(t.goalId); if(dg&&dg.decompActions){
-      const da=dg.decompActions.find(x=>x.seq===t.decompSeq);
-      if(da && da.doneAt) da.doneAt=null;                       // 正常：复位匹配动作
-      else {                                                     // 兜底：链接被旧版 bug 篡改(decompSeq 指向了下一动作)时，复位该目标下唯一仍标记完成的动作
-        const doneActs=dg.decompActions.filter(x=>x.doneAt);
-        if(doneActs.length===1) doneActs[0].doneAt=null;
-      }
-    } }
     save(); renderToday(); renderDone(); renderExec(); renderGoals(); renderBacklog(); refreshStats();
     toast("已恢复，重新计入今日","ok");
     return;
@@ -5429,11 +5268,10 @@ function completeTask(id){
     toast("击败","ok"); return;
   }
   const ex=state.exec[id]||{steps:[],tracking:""};
-  const doneItem={id:t.id,title:t.title,diff:t.diff,fromBack:t.fromBack,goalId:t.goalId,decompSeq:t.decompSeq||undefined,doneAt:Date.now(),steps:ex.steps||[],tracking:ex.tracking||""};   /* v=20261010-1650 记下来自哪个分解动作，供「回退」精确找回 */
+  const doneItem={id:t.id,title:t.title,diff:t.diff,fromBack:t.fromBack,goalId:t.goalId,doneAt:Date.now(),steps:ex.steps||[],tracking:ex.tracking||""};
   state.done.unshift(doneItem);
   state.done[0].pts=donePoints(state.done[0]);
   delete state.exec[id];              // 完成即退出执行区
-  if(t.decompSeq && t.goalId){ const dg=goalById(t.goalId); if(dg&&dg.decompActions){ const da=dg.decompActions.find(x=>x.seq===t.decompSeq); if(da) da.doneAt=Date.now(); } }
   if(state.activeId===id) state.activeId=null;
   t.done=true; t.doneDate=dayStr(); t._mt=Date.now();   // 标记今天击败，保留在当天怪物表（划线显示）；跨天后由 rolloverDay 清理非今日击败项
   if(t.days && (t.dayNum||1) < t.days){   // 多日怪物：未满天数 → 自动顺延到明天，次日出现下一序号（如 1/5 → 2/5）
@@ -6121,7 +5959,126 @@ function renderAll(){
   }
   renderAllNow();
 }
-function renderAllNow(){ syncDecompBacklog(); renderBacklog(); renderDailyOpt(); renderToday(); renderRoutines(); renderDone(); renderExec(); renderAllNotes(); renderAllStrat(); renderAssets(); renderTrash(); renderDaily(); renderKeydays(); renderGoals(); renderHabits(); renderDecomp(); refreshStats(); }
+
+/* ===== 项目板块（v20261215）：名称/内容/实施阶段(起止日期)/实施效果/是否继续/综合评分1-100 =====
+   纯记录模块：综合评分不进入 taskScore/等级，只作展示与排序。数据存 state.projects。 */
+const PRJ_OPEN={};   /* 折叠状态：默认收起 */
+function renderProject(){
+  const el=document.getElementById("list-project"); if(!el) return;
+  const arr=[...(state.projects||[])].sort((a,b)=>
+    (a.continue===false?1:0)-(b.continue===false?1:0) ||
+    (b.score||0)-(a.score||0) ||
+    (b.createdAt||0)-(a.createdAt||0));
+  const cnt=document.getElementById("cnt-project");
+  if(cnt) cnt.textContent=arr.filter(p=>p.continue!==false).length;
+  if(!arr.length){ el.innerHTML='<div class="prj-empty">还没有项目。点下方「＋ 添加项目」记录一个：名称、内容、实施起止日期、实施效果、是否继续、综合评分（1–100）。评分只是记录，不影响经验值与等级。</div>'; return; }
+  const fmtD=v=>v?String(v).slice(5).replace('-','/'):'—';
+  el.innerHTML=arr.map(p=>{
+    const open=PRJ_OPEN[p.id]===true;
+    const score=Math.max(0,Math.min(100,Number(p.score)||0));
+    const on=p.continue!==false;
+    const content=(p.content||'').trim(), effect=(p.effect||'').trim();
+    const dates=(p.start||p.end)?`<div class="prj-dates"><span>实施阶段 <b>${fmtD(p.start)} → ${fmtD(p.end)}</b></span></div>`:'';
+    const body=open?`<div class="prj-body">
+      ${dates}
+      ${content?`<div class="prj-row"><span class="prj-k">内容</span><span class="prj-v">${esc(content)}</span></div>`:''}
+      ${effect?`<div class="prj-row"><span class="prj-k">实施效果</span><span class="prj-v">${esc(effect)}</span></div>`:''}
+      <div class="prj-row"><span class="prj-k">综合评分 ${score} / 100</span><span class="prj-scorebar"><i style="width:${score}%"></i></span></div>
+    </div>`:'';
+    return `<div class="prj-card ${on?'':'stopped'}" data-id="${p.id}">
+      <div class="prj-head" data-act="prjToggle" data-id="${p.id}">
+        <span class="twisty">${open?'\u25BE':'\u25B8'}</span>
+        <span class="prj-name">${esc(p.name||'未命名项目')}</span>
+        <span class="prj-badges"><span class="prj-tag ${on?'on':'off'}">${on?'继续':'停止'}</span><span class="prj-tag score">${score}分</span></span>
+        <span class="acts"><button class="icon-btn" data-act="prjEdit" data-id="${p.id}">编辑</button><button class="icon-btn" data-act="prjDel" data-id="${p.id}">删除</button></span>
+      </div>${body}
+    </div>`;
+  }).join("");
+}
+function projectForm(p){
+  p=p||{};
+  return openEditModal({
+    title: p.id?'编辑项目':'添加项目',
+    bodyBuilder:()=>{
+      const html=`
+        <div class="edit-row"><label>名称</label><input type="text" id="ed-prj-name" value="${esc(p.name||'')}" placeholder="项目名称"></div>
+        <div class="edit-row"><label>内容</label><textarea id="ed-prj-content" placeholder="这个项目要做什么…">${esc(p.content||'')}</textarea></div>
+        <div class="edit-row"><label>实施阶段（起止日期）</label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="date" id="ed-prj-start" value="${esc(p.start||'')}" style="flex:1">
+            <span style="color:var(--ink3);font-size:12px">→</span>
+            <input type="date" id="ed-prj-end" value="${esc(p.end||'')}" style="flex:1">
+          </div>
+        </div>
+        <div class="edit-row"><label>实施效果</label><textarea id="ed-prj-effect" placeholder="做成了什么、有什么结果…">${esc(p.effect||'')}</textarea></div>
+        <div class="edit-row"><label>是否继续</label>
+          <select id="ed-prj-cont"><option value="yes" ${p.continue!==false?'selected':''}>继续</option><option value="no" ${p.continue===false?'selected':''}>停止</option></select>
+        </div>
+        <div class="edit-row"><label>综合评分（1–100，纯记录不计分）</label>
+          <div class="edit-row inline" style="gap:12px">
+            <input type="range" id="ed-prj-score" min="1" max="100" step="1" value="${Math.max(1,Math.min(100,Number(p.score)||60))}">
+            <span class="range-val" data-range-for="ed-prj-score" style="min-width:52px">${Math.max(1,Math.min(100,Number(p.score)||60))}分</span>
+            <input type="number" id="ed-prj-score-num" min="1" max="100" step="1" value="${Math.max(1,Math.min(100,Number(p.score)||60))}" style="width:72px">
+          </div>
+        </div>`;
+      return {html,collect:(root)=>{
+        const name=root.querySelector("#ed-prj-name").value.trim();
+        if(!name){ toast("项目名称不能为空","warn"); return false; }
+        let score=parseInt(root.querySelector("#ed-prj-score-num").value,10);
+        if(!isFinite(score)) score=parseInt(root.querySelector("#ed-prj-score").value,10)||60;
+        score=Math.max(1,Math.min(100,score));
+        const start=root.querySelector("#ed-prj-start").value||'';
+        const end=root.querySelector("#ed-prj-end").value||'';
+        if(start&&end&&end<start){ toast("结束日期不能早于开始日期","warn"); return false; }
+        return {name,
+          content:root.querySelector("#ed-prj-content").value.trim(),
+          start, end,
+          effect:root.querySelector("#ed-prj-effect").value.trim(),
+          continue:root.querySelector("#ed-prj-cont").value==='yes',
+          score};
+      }};
+    },
+    onSave:(res)=>{
+      state.projects=state.projects||[];
+      if(p.id){ Object.assign(p,res); p._mt=Date.now(); }
+      else state.projects.push(Object.assign({id:uid(),createdAt:Date.now(),_mt:Date.now()},res));
+      save(); renderProject(); toast(p.id?'项目已更新':'项目已添加',"ok");
+    }
+  });
+  // 数字框与滑块联动
+  const ov=document.getElementById("edit-overlay");
+  if(ov){
+    const rg=ov.querySelector("#ed-prj-score"), nm=ov.querySelector("#ed-prj-score-num"), disp=ov.querySelector('[data-range-for="ed-prj-score"]');
+    if(rg&&nm){ rg.addEventListener("input",()=>{ nm.value=rg.value; if(disp)disp.textContent=rg.value+'分'; });
+                nm.addEventListener("input",()=>{ let v=parseInt(nm.value,10); if(isFinite(v)){ rg.value=Math.max(1,Math.min(100,v)); if(disp)disp.textContent=rg.value+'分'; } }); }
+  }
+}
+(function wireProject(){
+  document.getElementById("btn-add-project")?.addEventListener("click",()=>projectForm(null));
+  const list=document.getElementById("list-project");
+  if(list) list.addEventListener("click",e=>{
+    const b=e.target.closest("button[data-act]");
+    if(b){
+      const p=(state.projects||[]).find(x=>x.id===b.dataset.id); if(!p) return;
+      if(b.dataset.act==="prjEdit"){ projectForm(p); return; }
+      if(b.dataset.act==="prjDel"){
+        if(!confirm(`删除项目「${p.name}」？`)) return;
+        state.projects=state.projects.filter(x=>x.id!==p.id);
+        taskDel(p.id);   /* 私有墓碑：防止跨端合并时旧副本把已删项目复活 */
+        save(); renderProject(); toast("项目已删除","ok"); return;
+      }
+      return;   // 编辑/删除按钮不触发折叠
+    }
+    const h=e.target.closest('[data-act="prjToggle"]');
+    if(h){ PRJ_OPEN[h.dataset.id]=!(PRJ_OPEN[h.dataset.id]===true); renderProject(); }
+  });
+  if(typeof window!=="undefined"){
+    window.__soloRefresh=window.__soloRefresh||[];
+    window.__soloRefresh.push(function(){ renderProject(); });
+  }
+})();
+
+function renderAllNow(){ renderBacklog(); renderDailyOpt(); renderToday(); renderRoutines(); renderDone(); renderExec(); renderAllNotes(); renderAllStrat(); renderAssets(); renderTrash(); renderDaily(); renderKeydays(); renderGoals(); renderHabits(); renderProject(); refreshStats(); }
 document.addEventListener("pointerdown", ()=>{ _pressing=true; }, true);
 document.addEventListener("pointerup", ()=>{ _pressing=false; _flushPendingRender(); }, true);
 document.addEventListener("pointercancel", ()=>{ _pressing=false; _flushPendingRender(); }, true);
@@ -6336,7 +6293,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261214-1530').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261215-1400').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6350,7 +6307,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261214-1530 (单机)';
+    var V = '20261215-1400 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
