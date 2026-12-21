@@ -6335,7 +6335,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
       // 直接注册本版独立 SW（离线可打开）；保留原 load 回调结构，尾部 }); 正好闭合
 
       // 注册 URL 带 ?v= 版本号：绕过浏览器对 sw.js 的缓存，确保每次部署都能拉到新 SW
-      navigator.serviceWorker.register('sw.js?v=solo-20261221-0810').catch(function (e) { console.warn('SW 注册失败', e); });
+      navigator.serviceWorker.register('sw.js?v=solo-20261221-1430').catch(function (e) { console.warn('SW 注册失败', e); });
       // 页面已打开时，主动检查一次 SW 更新（配合上面的自动刷新）
       if (navigator.serviceWorker.getRegistration) {
         navigator.serviceWorker.getRegistration().then(function (reg) {
@@ -6349,7 +6349,7 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 <div id="ver-badge" style="position:fixed;right:6px;bottom:calc(4px + env(safe-area-inset-bottom,0px));z-index:99998;font-size:10px;line-height:1.3;color:#8b93a1;opacity:.55;background:rgba(255,255,255,.55);border-radius:4px;padding:1px 4px;pointer-events:none;user-select:none;letter-spacing:.2px"></div>
 <script>
   (function () {
-    var V = '20261221-0810 (单机)';
+    var V = '20261221-1430 (单机)';
     function paint() {
       var el = document.getElementById('ver-badge');
       if (!el) return;
@@ -7052,8 +7052,10 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
 </script>
 <script id="bs-script">
 /* ===== 资产负债（单机版 2026-11-21）=====
-   资产 state.bsheet.assets=[{id,cls:'house'|'car'|'other',name,buy,fair}]；折损率=1-fair/buy（负=升值）。
-   负债 state.bsheet.debts=[{id,cls:'bank'|'other',name,total,rate(年%),years,method:'equal'|'principal',start:'YYYY-MM'}]。
+   资产 state.bsheet.assets=[{id,cls:'house'|'car'|'other',name,buy,fair,_mt}]；折损率=1-fair/buy（负=升值）。
+   负债 state.bsheet.debts=[{id,cls:'bank'|'other',name,total,rate(年%),years,method:'equal'|'principal',start:'YYYY-MM',_mt}]。
+   🔴 v20261221-1430 同步修复：saveA/saveD 每次新增/编辑必须打 _mt（合并按 itemTime 裁决，没 _mt 两端都是 0
+   会平局取本地旧值、还把旧值回推覆盖云端 → 数字永远不更新）；删除写 bsheet.del 墓碑（防云端旧条目回流复活）。
    还款逐期摊销，第 k 期=(目标年-起始年)*12+(目标月-起始月)+1；k<=0 未开始，k>n 已还清。
    月度=所选月单月还款+截至该月累计+该月底剩余；年度=只算到今天所在月（历史年12个月），累计/剩余=截至该截止月底。
    顶部资产总额=Σ公允价值；负债总额=Σ各笔今天剩余本金。 */
@@ -7302,10 +7304,10 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
     var cls=(($('bs-a-cls')&&$('bs-a-cls').value)||'other'), arr=st().assets;
     var buy=num(buyRaw), fair=num(fairRaw);
     if(editA){
-      for(var i=0;i<arr.length;i++){ if(arr[i].id===editA){ arr[i].name=name; arr[i].cls=cls; arr[i].buy=buy; arr[i].fair=fair; break; } }
+      for(var i=0;i<arr.length;i++){ if(arr[i].id===editA){ arr[i].name=name; arr[i].cls=cls; arr[i].buy=buy; arr[i].fair=fair; arr[i]._mt=Date.now(); break; } }
       say('已更新','ok');
     }else{
-      arr.push({id:uid(),cls:cls,name:name,buy:buy,fair:fair}); say('已添加','ok');
+      arr.push({id:uid(),cls:cls,name:name,buy:buy,fair:fair,_mt:Date.now()}); say('已添加','ok');
     }
     if(typeof save==='function') save(); clearA(); render();
   }
@@ -7332,10 +7334,10 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
     var arr=st().debts;
     var rec={cls:cls,name:name,total:num(totalRaw),rate:num(rateRaw),years:num(yearsRaw),method:method,start:start};
     if(editD){
-      for(var i=0;i<arr.length;i++){ if(arr[i].id===editD){ for(var k in rec) arr[i][k]=rec[k]; break; } }
+      for(var i=0;i<arr.length;i++){ if(arr[i].id===editD){ for(var k in rec) arr[i][k]=rec[k]; arr[i]._mt=Date.now(); break; } }
       say('已更新','ok');
     }else{
-      rec.id=uid(); arr.push(rec); say('已添加','ok');
+      rec.id=uid(); rec._mt=Date.now(); arr.push(rec); say('已添加','ok');
     }
     if(typeof save==='function') save(); clearD(); render();
   }
@@ -7378,13 +7380,20 @@ if(SYNCCFG.enabled && SYNCCFG.auto){
   var ea=$('bs-a-edit'); if(ea) ea.addEventListener('click',saveA);
   var ed=$('bs-d-edit'); if(ed) ed.addEventListener('click',saveD);
   var da=$('bs-a-del'); if(da) da.addEventListener('click',function(){
-    if(!editA) return; var arr=st().assets;
+    if(!editA) return; var o=st(), arr=o.assets;
     for(var i=0;i<arr.length;i++){ if(arr[i].id===editA){ arr.splice(i,1); break; } }
+    /* v20261221-1430 删除墓碑：写 bsheet.del（模块私有，不进回收站），合并时保持删除、防云端旧条目回流复活 */
+    if(!Array.isArray(o.del)) o.del=[];
+    o.del=o.del.filter(function(t){ return !(t&&String(t.id)===String(editA)); });
+    o.del.push({id:editA,delAt:Date.now()});
     if(typeof save==='function') save(); clearA(); render(); say('已删除','ok');
   });
   var dd=$('bs-d-del'); if(dd) dd.addEventListener('click',function(){
-    if(!editD) return; var arr=st().debts;
+    if(!editD) return; var o=st(), arr=o.debts;
     for(var i=0;i<arr.length;i++){ if(arr[i].id===editD){ arr.splice(i,1); break; } }
+    if(!Array.isArray(o.del)) o.del=[];
+    o.del=o.del.filter(function(t){ return !(t&&String(t.id)===String(editD)); });
+    o.del.push({id:editD,delAt:Date.now()});
     if(typeof save==='function') save(); clearD(); render(); say('已删除','ok');
   });
   var ca=$('bs-a-cancel'); if(ca) ca.addEventListener('click',function(){ clearA(); renderAssets(); });
